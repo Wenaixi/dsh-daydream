@@ -7,11 +7,13 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { createRequire } from 'node:module'
 import { fixture } from './host-fixture.ts'
+import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 
 const require = createRequire(import.meta.url)
 const manifest = require('../package.json')
 test('客户端产物只使用声明的宿主模块，可直接激活', async () => {
-  assert.ok(manifest.files.includes('lib'))
+  assert.ok(manifest.files.includes('lib/client.js') && manifest.files.includes('lib/index.js'))
+  assert.ok(!manifest.files.includes('lib'))
   assert.equal(manifest.dsh.client?.platform,'web')
   const modules = new Set([...manifest.dsh.client.inject,...Object.keys(manifest.peerDependencies)])
   let loaded
@@ -24,6 +26,11 @@ test('客户端产物只使用声明的宿主模块，可直接激活', async ()
   })
   assert.equal(typeof client.apply,'function')
   assert.equal(typeof client.default.apply,'function')
+})
+
+test('实际宿主版本判断拒绝旧线、跨线，接纳 rc.1 与 rc.2', () => {
+  for (const version of ['0.4.0-rc.1','0.4.0-rc.2','0.4.0','0.4.99']) assert.equal(evaluatePluginCompatibility(manifest,{},version),undefined)
+  for (const version of ['0.3.99','0.4.0-alpha.3','0.5.0-alpha.1','0.5.0']) assert.ok(evaluatePluginCompatibility(manifest,{},version))
 })
 
 test('成品通过 Cordis 加载、配置热更新和无痕卸载', async t => {

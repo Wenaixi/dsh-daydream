@@ -4,6 +4,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Capability, Options } from './options.ts'
 import type { ToolFactory } from './contracts.ts'
 import { ResultStore } from './results.ts'
@@ -13,7 +14,7 @@ const alternatives = {
   read: ['ops_inspect_local_file','inspect_local_file'], glob: ['ops_glob','glob_files'],
   grep: ['ops_grep','grep_files'], bash: ['ops_bash','fl_bash'],
 }
-type Active = { source: ToolDefinition; tool: ToolDefinition; settings: Options }
+type Active = { source: ToolDefinition; tool: ToolDefinition; settings: Options; factory: ToolFactory }
 type View = { active:boolean; provider:string; reason:string }
 type State = { tools:Map<Capability,Active>; unmask?:()=>void; view:Partial<Record<Capability,View>> }
 
@@ -39,7 +40,6 @@ async function invoke(ctx:Context, source:ToolDefinition, args:unknown, exec:Too
 export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factories:Partial<Record<Capability,ToolFactory>>) {
   const registry = ctx.tools
   const agents = ctx.agents
-  const presets = ctx.get('agentPresets')
   const states = new Map<Agent,State>()
   const store = new ResultStore()
   let busy = false, closed = false, queued = false
@@ -58,7 +58,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
     state.tools = new Map()
     state.view = {}
     const settings = resolve(agent)
-    const modules = presets?.inspectCompositions(agent.ctx)[0]?.modules.map(m=>m.moduleName) ?? []
+    const modules = ctx.get('agentPresets')?.inspectCompositions(agent.ctx)[0]?.modules.map(m=>m.moduleName) ?? []
     const roots = registry.getAll(agent).map(canonical)
     const program = roots.some(t=>t.name === 'run_code') && modules.some(name=>
       name === '@deepseek-ai/dsh-tool-registry-ptc' || name === 'dsh-flash-presets/hybrid')
@@ -79,22 +79,37 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
         : source.guidance?.order !== `TOOL_${key.toUpperCase()}`) {view.reason='custom';continue}
       const prior = previous.get(key)
       let active: Active
-      if (prior && prior.source === source && JSON.stringify(prior.settings) === JSON.stringify(settings)) active = prior
+      if (prior && prior.source === source && prior.factory === factory && JSON.stringify(prior.settings) === JSON.stringify(settings)) active = prior
       else {
         const live = () => !closed && !queued && states.get(agent)?.tools.get(key) === active
         const kind = key === 'glob' || key === 'grep' ? key : 'text'
+        function readAccess(exec:ToolRunContext, path:string, line:number) {
+          const read = state.tools.get('read')?.source ?? registry.getRegistration('read',agent)
+          if (!read || (!state.tools.has('read') && !exposed(read))) return
+          const request = {...exec, name:'read', definition:read, arguments:{file_path:path,offset:line,limit:1}}
+          if (!registry.checkGuards(request)) return request
+        }
         const tool = factory({ctx,original:source,options:settings,
           allowed(cap,exec) {
-            return exec.agent === agent && live() && (state.tools.has(cap) || registry.getRegistration(cap,agent) !== undefined)
+            if (exec.agent !== agent || !live()) return false
+            return cap === 'read' ? !!readAccess(exec,'.',1) : state.tools.has(cap)
+          },
+          async preview(path,line,exec) {
+            const request = readAccess(exec,path,line)
+            if (!request || !live()) return false
+            const gate = await ctx.waterfall(scopeTarget(registry,agent),'tools/pre-execute',request,async()=>({kind:'allow' as const}))
+            return gate.kind === 'allow' && live()
           },
           invoke: (args,exec) => invoke(ctx,source,args,exec,live),
           save: (exec,text) => exec.host || exec.agent !== agent ? undefined : store.save(agent,text,settings,live,kind),
           load: (exec,ref) => exec.host || exec.agent !== agent ? undefined : store.load(agent,ref,kind),
         })
         const run = tool.execute
-        active = { source,settings,tool:{...tool, async execute(args,exec) {
+        const search = kind !== 'text' ? {...tool,name} : undefined
+        active = { source,settings,factory,tool:{...tool, async execute(args,exec) {
           if (!live() || exec.agent !== agent) throw Error('Tool no longer available in this session')
           if (exec.host && key !== 'read') throw Error('Unsupported execution host; no local fallback')
+          if (search) return invoke(ctx,search,args,exec,live)
           const blocked = registry.checkGuards({...exec,name,definition:source})
           if (blocked) throw Error(blocked.reason)
           return run(args,exec)

@@ -7,6 +7,7 @@ export interface ToolEnv {
   original: ToolDefinition
   options: Options
   allowed(capability: Capability, exec: ToolRunContext): boolean
+  preview?(path: string, line: number, exec: ToolRunContext): Promise<boolean>
   invoke(args: unknown, exec: ToolRunContext): Promise<unknown>
   save(exec: ToolRunContext, text: string): string | undefined
   load(exec: ToolRunContext, ref: string): string | undefined

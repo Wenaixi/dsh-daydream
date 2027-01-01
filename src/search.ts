@@ -66,7 +66,7 @@ function render(value: Result) {
   return lines.join('\n')
 }
 
-function page(env: ToolEnv, exec: ToolRunContext, data: Result, limit: number) {
+async function page(env: ToolEnv, exec: ToolRunContext, data: Result, limit: number) {
   const { paths, matches: stored, counts, ...meta } = data
   const matches = stored && !env.allowed('read', exec) ? stored.filter(row => !row.context) : stored
   const rows = paths ?? counts ?? matches ?? []
@@ -89,7 +89,12 @@ function page(env: ToolEnv, exec: ToolRunContext, data: Result, limit: number) {
   }
   if (paths) return { ...meta, paths: paths.slice(0, end) }
   if (counts) return { ...meta, counts: counts.slice(0, end) }
-  return { ...meta, matches: matches!.slice(start, end) }
+  const visible = []
+  for (const row of matches!.slice(start,end)) {
+    exec.signal.throwIfAborted()
+    if (!row.context || !env.preview || await env.preview(row.path,row.line,exec)) visible.push(row)
+  }
+  return { ...meta, matches: visible }
 }
 
 function windowed(path: string, line: number, text: string, offset: number | undefined): Match {
