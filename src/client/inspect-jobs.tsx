@@ -1,0 +1,67 @@
+import * as React from 'react'
+import { type Client, type Job, textStyle, useCopy } from './inspect-data.ts'
+import type { Inspection } from '../report.ts'
+
+export function watchJobs(api: Client['remote']['job'], sessionId: string, publish: (rows: Job[] | null) => void) {
+  const controller = new AbortController()
+  const { signal } = controller
+  async function read() {
+    for await (const { jobs } of api.list({ sessionId }, signal)) {
+      if (signal.aborted) return
+      publish(jobs.filter(job => job.owner === sessionId))
+    }
+  }
+  void read().catch(() => { if (!signal.aborted) publish(null) })
+  return () => controller.abort()
+}
+
+function Tail({ client, job }: { client: Client; job: Job }) {
+  const t = useCopy(client)
+  const [tail, setTail] = React.useState<string | null>('')
+  const [last, setLast] = React.useState<number>()
+  const [now, setNow] = React.useState(Date.now)
+  React.useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const from = Math.max(job.output.earliest, job.output.total - 4096)
+    async function follow() {
+      for await (const frame of client.remote.job.follow({ sessionId: job.owner!, jobId: job.id, from }, signal)) {
+        if (signal.aborted) return
+        if (frame.type !== 'output') continue
+        if (frame.chunks.some(chunk => chunk.at >= job.output.total)) setLast(Date.now())
+        setTail(old => ((old ?? '') + frame.chunks.map(chunk => chunk.text).join('')).slice(-4096))
+      }
+    }
+    void follow().catch(() => { if (!signal.aborted) setTail(null) })
+    return () => controller.abort()
+  }, [client, job.id, job.owner])
+  React.useEffect(() => {
+    if (job.finishedAt !== undefined) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [job.finishedAt])
+  const seconds = (start: number) => Math.max(0, Math.floor(((job.finishedAt ?? now) - start) / 1000))
+  return <><small>{t('时长', 'Duration')} {seconds(job.startedAt)} s
+    {!job.finishedAt && last && ` · ${t('距上次观察到输出', 'Since last observed output')} ${seconds(last)} s`}</small>
+    <pre style={textStyle} tabIndex={0}>{tail === null ? t('无法查看日志', 'Log unavailable') : tail || t('尚无输出', 'No output yet')}</pre></>
+}
+
+export function Jobs({ client, id, history }: { client: Client; id: string; history: Inspection['jobs'] }) {
+  const t = useCopy(client)
+  const [rows, setRows] = React.useState<Job[] | null>()
+  const [expanded, setExpanded] = React.useState<string>()
+  React.useEffect(() => watchJobs(client.remote.job, id, setRows), [client, id])
+  const status = { running: t('运行中', 'Running'), stopping: t('停止中', 'Stopping'), killed: t('已停止', 'Stopped'),
+    failed: t('失败', 'Failed'), completed: t('已结束', 'Completed'), unknown: t('未知', 'Unknown') }
+  return <>{!rows?.length && <p role="status">{rows === null ? t('无法查看当前任务', 'Jobs unavailable') :
+    rows ? t('当前会话没有任务', 'No jobs in this session') : t('读取中…', 'Loading…')}</p>}
+    {rows?.map(job => <div key={job.id}>
+      <button type="button" aria-expanded={expanded === job.id} onClick={() => setExpanded(expanded === job.id ? undefined : job.id)}>
+        {job.description || job.label} · {status[job.status]} · {t('日志尾部', 'Log tail')}</button>
+      {expanded === job.id && <Tail client={client} job={job} />}
+    </div>)}
+    {history.length > 0 && <details><summary>{t('分支记录', 'Branch history')} ({history.length})</summary>
+      {history.map(job => <div key={job.index}>#{job.index} · {status[job.status]}
+        {job.finishedAt !== null && ` · ${Math.round((job.finishedAt - job.startedAt) / 1000)} s`}</div>)}</details>}
+  </>
+}
