@@ -13,14 +13,16 @@ import { globTool, grepTool } from '../src/search.ts'
 async function fixture(t: TestContext, files: Record<string, string>) {
   const home = await mkdtemp(join(tmpdir(), 'dd-search-'))
   t.after(() => rm(home, { recursive: true, force: true }))
-  const cwd = join(home, 'repo')
+const cwd = join(home, 'repo')
   await mkdir(join(cwd, '.git'), { recursive: true })
   await writeFile(join(home, 'badconfig'), '--no-ignore\n')
   for (const [path, data] of Object.entries(files)) {
     await mkdir(dirname(join(cwd, path)), { recursive: true })
     await writeFile(join(cwd, path), data)
   }
-  const state = { starts: 0, stops: 0, read: true, search: true }
+  const native = process.env.DD_TEST_NATIVE === '1'
+  const binary = join(import.meta.dirname, '../lib', process.platform === 'win32' ? 'dd-search.exe' : 'dd-search')
+  const state = { starts: 0, stops: 0, read: true, search: true, native }
   const cache = new Map<string, string>()
   const ctx = {
     workingDirectory: { ensure: async () => cwd },
@@ -31,7 +33,10 @@ async function fixture(t: TestContext, files: Record<string, string>) {
     subprocess: { spawn(spec: SubprocessSpawnSpec) {
       state.starts++
       assert.equal(spec.cwd, cwd)
-      assert.equal(spec.argv[1], '--no-config')
+      if (native) {
+        assert.deepEqual(spec.argv, [binary], '不能用 rg 回退冒充 Rust 验收')
+        assert.equal(typeof spec.stdio.stdin, 'object')
+      } else assert.equal(spec.argv[1], '--no-config')
       const child = spawn(spec.argv[0], spec.argv.slice(1), { cwd, signal: spec.signal, env: {
         HOME: home, USERPROFILE: home, DSH_HOME: home, RIPGREP_CONFIG_PATH: join(home, 'badconfig'), SystemRoot: process.env.SystemRoot,
       } })
@@ -43,11 +48,13 @@ async function fixture(t: TestContext, files: Record<string, string>) {
       const done = new Promise((resolve, reject) => {
         child.on('error', reject).on('close', (exitCode, signal) => resolve({ exitCode, signal }))
       })
+      if (typeof spec.stdio.stdin === 'object') child.stdin.end(spec.stdio.stdin.data)
       return { done, stdout: child.stdout, waitForExit: () => done, terminate() { state.stops++; child.kill() },
         collected: { stdout: spec.stdio.stdout === 'pipe' ? undefined : collect(child.stdout), stderr: collect(child.stderr) } }
     } },
   }
   const env: ToolEnv = {
+    ...(native ? {searchBinary: binary} : {}),
     ctx: ctx as unknown as ToolEnv['ctx'], original: {} as ToolEnv['original'], options: options({ defaults: { globLimit: 10, grepLimit: 10 } }),
     allowed: key => key === 'read' ? state.read : state.search,
     invoke: async () => assert.fail('不重试'),
@@ -102,7 +109,7 @@ test('快照不重扫、拒绝混合查询和失效游标，定位提前终止�
   assert.equal(early.atLeast, 10)
   assert.equal(early.total, undefined)
   assert.equal(early.cursor, undefined)
-  assert.equal(state.stops, 1)
+  assert.equal(state.stops, state.native ? 0 : 1)
 })
 
 test('长上下文按预算返回，撤权后续页不泄露周边行', async t => {

@@ -10,14 +10,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: cargo fmt --manifest-path native/Cargo.toml && git diff --output=rustfmt.patch -- native
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: format
-          path: rustfmt.patch
-          if-no-files-found: error
-          retention-days: 1
-      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: cargo fmt --manifest-path native/Cargo.toml --check
+      - run: cargo test --release --locked --manifest-path native/Cargo.toml
       - run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -25,3 +19,8 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run verify
+        env:
+          DD_BUILD_NATIVE: '1'
+      - run: node --test test/search.test.ts
+        env:
+          DD_TEST_NATIVE: '1'
