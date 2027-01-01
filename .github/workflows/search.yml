@@ -51,3 +51,5 @@ jobs:
             dist/search-benchmark.md
           if-no-files-found: error
           retention-days: 14
+      - name: Compare pinned OPS worker and Flash search configuration
+        run: node scripts/bench-peers.mjs
