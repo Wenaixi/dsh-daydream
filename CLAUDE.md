@@ -1,6 +1,6 @@
 # dsh-daydream 开发约定
 
-本仓独立开发白日梦。已进入自主开发，按[实施清单](docs/superpowers/plans/2027-01-02-daydream.md)和任务账本核对进度。实际可用范围以隔离验证为准。
+本仓独立开发白日梦。当前为本地验证版；开发入口见[使用说明](README.md)，兼容与未验边界见[验证记录](docs/verification.md)。Windows x64 运行包未完成配套源码许可核验，禁止发布。
 
 - 改工具、模式适配、设置、检查器或验收条件前，读[设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。判断某项参考功能该不该引入时，查[能力对照](docs/superpowers/specs/2027-01-01-reference-map.md)。
 - 目标是同一任务、同等权限、同样正确，减少等待与有效输入成本。不要为跑分偷换搜索范围，不把字符数当 Token。
