@@ -11,16 +11,20 @@ export class ResultStore {
   private now: () => number
   constructor(now = Date.now) { this.now = now }
 
-  save(owner: Owner, text: string, opts: Options, valid: () => boolean, kind = 'text', origin?:Origin) {
+  save(owner: Owner, text: string, opts: Options, valid: () => boolean, kind = 'text', origin?:Origin, cursor?:string) {
     const limit = opts.cacheMiB * 1024 * 1024
     const bytes = Buffer.byteLength(text)
     if (!bytes || bytes > limit || !opts.cacheHours || !valid()) return
     const now = this.now()
+    const previous = cursor ? this.entries.get(cursor) : undefined
+    if (cursor && (!previous?.origin || previous.owner !== owner || previous.session !== owner.session ||
+        previous.kind !== kind || !previous.valid() || previous.expires <= now)) return
     for (const [ref, entry] of this.entries) {
       if (entry.expires <= now || this.bytes + bytes > limit || this.entries.size >= 512) this.drop(ref, entry)
     }
     const ref = `dd:${randomUUID()}`
-    this.entries.set(ref, {owner, session: owner.session, text, bytes, valid, kind, origin, expires: now + opts.cacheHours * 3600000})
+    this.entries.set(ref, {owner, session: owner.session, text, bytes, valid, kind,
+      origin: previous?.origin ?? origin, expires: previous?.expires ?? now + opts.cacheHours * 3600000})
     this.bytes += bytes
     return ref
   }

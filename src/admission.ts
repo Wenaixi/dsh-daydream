@@ -121,7 +121,8 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
               const gate = await ctx.waterfall(scopeTarget(registry,agent),'tools/pre-execute',request,async()=>({kind:'allow' as const}))
               return gate.kind === 'allow' && !registry.checkGuards(request)
             }
-            return store.save(agent,text,settings,live,kind,{callId,authorize})
+            const cursor = kind === 'text' ? undefined : (exec.arguments as {cursor?:string}).cursor
+            return store.save(agent,text,settings,live,kind,{callId,authorize},cursor)
           },
           load: (exec,ref) => exec.host || exec.agent !== agent ? undefined : store.authorized(agent,ref,kind),
         })

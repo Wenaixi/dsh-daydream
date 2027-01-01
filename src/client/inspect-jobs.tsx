@@ -2,6 +2,15 @@ import * as React from 'react'
 import { type Client, type Job, textStyle, useCopy } from './inspect-data.ts'
 import type { Inspection } from '../report.ts'
 
+export async function stopJob(api: Pick<Client['remote']['job'],'kill'>, sessionId:string, job:Job, confirm:()=>boolean) {
+  if (job.owner !== sessionId || job.status !== 'running') return 'unavailable'
+  if (!confirm()) return 'cancelled'
+  try {
+    const result = await api.kill({sessionId,jobId:job.id})
+    return result.ok ? result.value.outcome : 'unavailable'
+  } catch { return 'unavailable' }
+}
+
 export function watchJobs(api: Client['remote']['job'], sessionId: string, publish: (rows: Job[] | null) => void) {
   const controller = new AbortController()
   const { signal } = controller
@@ -20,6 +29,7 @@ function Tail({ client, job, api }: { client: Client; job: Job; api: Client['rem
   const [tail, setTail] = React.useState<string | null>('')
   const [last, setLast] = React.useState<number>()
   const [now, setNow] = React.useState(Date.now)
+  const [stop, setStop] = React.useState<'pending' | Awaited<ReturnType<typeof stopJob>>>()
   React.useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -43,7 +53,13 @@ function Tail({ client, job, api }: { client: Client; job: Job; api: Client['rem
   const seconds = (start: number) => Math.max(0, Math.floor(((job.finishedAt ?? now) - start) / 1000))
   return <><small>{t('时长', 'Duration')} {seconds(job.startedAt)} s
     {!job.finishedAt && last && ` · ${t('距上次观察到输出', 'Since last observed output')} ${seconds(last)} s`}</small>
-    <pre style={textStyle} tabIndex={0}>{tail === null ? t('无法查看日志', 'Log unavailable') : tail || t('尚无输出', 'No output yet')}</pre></>
+    <pre style={textStyle} tabIndex={0}>{tail === null ? t('无法查看日志', 'Log unavailable') : tail || t('尚无输出', 'No output yet')}</pre>
+    {job.status === 'running' && job.owner && <button type="button" disabled={stop==='pending' || stop==='requested'} onClick={async()=>{
+      setStop('pending')
+      setStop(await stopJob(api,job.owner!,job,()=>window.confirm(`${t('停止任务及其子进程？','Stop this job and its children?')}\n${job.description || job.label}`)))
+    }}>{stop==='requested' ? t('已请求停止','Stop requested') : t('停止任务','Stop task')}</button>}
+    {stop === 'unavailable' && <span role="status">{t('无权限或任务不可用','Not authorized or unavailable')}</span>}
+  </>
 }
 
 export function Jobs({ client, id, history }: { client: Client; id: string; history: Inspection['jobs'] }) {

@@ -23,6 +23,7 @@ export type Client = Context & {
       recall(id: string, ref: string, callId: string, signal: AbortSignal): Promise<RemoteResult<string | null>>
     }
     job: {
+      kill(request: {sessionId:string;jobId:string}): Promise<RemoteResult<{outcome:'requested'|'already-finished'}>>
       list(request: { sessionId: string }, signal: AbortSignal): AsyncIterable<{ jobs: Job[] }>
       follow(request: { sessionId: string; jobId: string; from: number }, signal: AbortSignal): AsyncIterable<
         { type: 'opened' | 'status' } | { type: 'output'; chunks: { at: number; text: string }[] }>

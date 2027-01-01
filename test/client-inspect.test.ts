@@ -130,3 +130,16 @@ test('任务订阅只接收本会话，取消后忽略后续帧', async () => {
   assert.deepEqual(received, [[{ owner: 'B' }]])
   assert.equal(signal?.aborted, true)
 })
+
+test('只在明确确认同一会话的运行中任务后请求停止', async () => {
+  const { stopJob } = load('inspect-jobs.tsx')
+  const calls: unknown[] = []
+  const api = { kill: async (request: unknown) => { calls.push(request); return {ok:true,value:{outcome:'requested'}} } }
+  const job = {id:'j',owner:'a',status:'running'}
+  assert.equal(await stopJob(api,'a',job,()=>false),'cancelled')
+  assert.equal(await stopJob(api,'b',job,()=>true),'unavailable')
+  assert.equal(await stopJob(api,'a',{...job,status:'completed'},()=>true),'unavailable')
+  assert.deepEqual(calls,[])
+  assert.equal(await stopJob(api,'a',job,()=>true),'requested')
+  assert.deepEqual(calls,[{sessionId:'a',jobId:'j'}])
+})

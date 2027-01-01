@@ -125,3 +125,24 @@ test('卡片回看绑定调用 id 且原始参数需重新通过当前策略', a
   tools.guard(e=> e.name==='read' && e.arguments.file_path==='中文 sample.txt' ? 'revoked' : undefined)
   assert.equal(await binding.recall(agent,ref,'one'),undefined)
 })
+
+test('第二次续页后仍按第一次搜索的目录复核权限',async t=>{
+  const {ctx,call,tools,preset} = await fixture(t)
+  ctx.provide('subprocess',{spawn(){throw Error('不应重新搜索')}})
+  await preset.ctx.plugin(search,{sampleOverCapGlobResults:false}).await()
+  mountTools(ctx,()=>options({}),{glob:env=>{
+    const tool=globTool(env)
+    return {...tool,execute:async (args,exec)=>{
+      const text = args.cursor ? await env.load(exec,args.cursor) : 'saved path'
+      if (!text) throw Error('expired')
+      return {paths:[text],cursor:env.save(exec,text),complete:false,scope:'project'}
+    }}
+  }})
+  const first=await call('dd_glob',{path:'original'})
+  const second=await call('dd_glob',{cursor:first.value.cursor})
+  assert.equal(second.isError,false)
+  tools.guard(e=>e.name==='glob' && e.arguments.path==='original' ? 'revoked':undefined)
+  const third=await call('dd_glob',{cursor:second.value.cursor})
+  assert.equal(third.isError,true)
+  assert.doesNotMatch(JSON.stringify(third),/saved path/)
+})
