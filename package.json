@@ -1,5 +1,6 @@
 {
   "name": "dsh-daydream",
+  "private": true,
   "version": "0.1.0-alpha.1",
   "description": "白日梦 · DSH 编程工具、研判与会话检查器",
   "type": "module",
@@ -23,17 +24,27 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-ui-slots", "@deepseek-ai/dsh-client-ui-settings", "@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-ui-plugin-manager"]
     }
   },
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "build": "tsc",
+    "build": "tsc --noEmit && node scripts/build.mjs",
     "verify": "npm run build && npm test"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.3.0",
+    "@deepseek-ai/dsh-compaction": ">=0.4.0-rc.1 <=0.4.99",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-rc.1 <=0.4.99",
+    "@deepseek-ai/dsh-session": ">=0.4.0-rc.1 <=0.4.99",
+    "@deepseek-ai/dsh-tool-fs-search": ">=0.4.0-rc.1 <=0.4.99",
     "@deepseek-ai/dsh-tools": ">=0.4.0-rc.1 <=0.4.99",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-rc.1 <=0.4.99",
+    "@deepseek-ai/dsh-util-ripgrep": ">=0.4.0-rc.1 <=0.4.99",
     "@deepseek-ai/schemastery": "^3.21.0",
     "react": "^19.3.1"
   },

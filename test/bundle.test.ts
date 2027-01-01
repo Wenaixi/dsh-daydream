@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile, mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { createRequire } from 'node:module'
+import { fixture } from './host-fixture.ts'
+
+const require = createRequire(import.meta.url)
+const manifest = require('../package.json')
+test('客户端产物只使用声明的宿主模块，可直接激活', async () => {
+  assert.ok(manifest.files.includes('lib'))
+  assert.equal(manifest.dsh.client?.platform,'web')
+  const modules = new Set([...manifest.dsh.client.inject,...Object.keys(manifest.peerDependencies)])
+  let loaded
+  const window = {__ModuleLoader__:{ load(spec) { loaded = spec } }}
+  runInNewContext(await readFile(new URL('../lib/client.js',import.meta.url),'utf8'),{window})
+  assert.equal(loaded.id,manifest.name)
+  const client = loaded.factory(name=>{
+    assert.ok(modules.has(name),name)
+    return require(name)
+  })
+  assert.equal(typeof client.apply,'function')
+  assert.equal(typeof client.default.apply,'function')
+})
+
+test('成品通过 Cordis 加载、配置热更新和无痕卸载', async t => {
+  const home = await mkdtemp(join(tmpdir(),'daydream-home-'))
+  const previous = process.env
+  process.env = {...previous,DSH_HOME:home,USERPROFILE:home,HOME:home}
+  t.after(async()=>{process.env=previous; if(home.startsWith(join(tmpdir(),'daydream-home-')))await rm(home,{recursive:true,force:true})})
+  const { ctx, names, file, call } = await fixture(t)
+  const before = names()
+  const url = new URL('../lib/index.js',import.meta.url)
+  assert.ok(existsSync(url),'宿主入口不存在')
+  const {default: plugin} = await import(url.href)
+  const fiber = ctx.plugin(plugin,{defaults:{},modes:{}})
+  await fiber.await()
+  assert.ok(names().includes('dd_read'), names().join(','))
+  assert.match((await call('dd_read',{file_path:file})).content[0].text,/第二行/)
+  await fiber.update({defaults:{read:'off'},modes:{}},true)
+  await new Promise(setImmediate)
+  assert.deepEqual(names(),before)
+  await fiber.update({defaults:{},modes:{}},true)
+  await new Promise(setImmediate)
+  assert.ok(names().includes('dd_read'))
+  await fiber.dispose()
+  assert.deepEqual(names(),before)
+})
