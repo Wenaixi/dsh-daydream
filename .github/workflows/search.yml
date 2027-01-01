@@ -2,25 +2,52 @@ name: Search
 on: [push, workflow_dispatch]
 permissions:
   contents: read
+concurrency:
+  group: search-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  contract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  search:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      DD_BUILD_NATIVE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: cargo fmt --manifest-path native/Cargo.toml --check
+      - if: runner.os == 'Linux'
+        run: cargo fmt --manifest-path native/Cargo.toml --check
       - run: cargo test --release --locked --manifest-path native/Cargo.toml
-      - run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
+      - if: runner.os == 'Linux'
+        run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run verify
-        env:
-          DD_BUILD_NATIVE: '1'
-      - run: node --test test/search.test.ts
+      - run: npm run build
+      - name: Full regression including fallback
+        if: runner.os == 'Linux'
+        run: npm test
+      - name: Search and host regression including fallback
+        if: runner.os != 'Linux'
+        run: node --test test/admission.test.ts test/bundle.test.ts test/host.test.ts test/native-search.test.ts test/results.test.ts test/search.test.ts
+      - name: Force native execution for the same public contract
+        run: node --test test/search.test.ts
         env:
           DD_TEST_NATIVE: '1'
+      - run: npm pack --ignore-scripts --pack-destination dist
+      - name: Validate the package, benchmark both engines, verify fallback
+        run: node scripts/bench-search.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: daydream-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            dist/*.tgz
+            dist/search-benchmark.md
+          if-no-files-found: error
+          retention-days: 14

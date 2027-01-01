@@ -10,6 +10,7 @@ if (process.env.DD_BUILD_NATIVE === '1') {
   }
   const name = process.platform === 'win32' ? 'dd-search.exe' : 'dd-search'
   await mkdir('lib', { recursive: true })
+  await mkdir('dist', { recursive: true })
   await copyFile(`native/target/release/${name}`, `lib/${name}`)
   await chmod(`lib/${name}`, 0o755)
   engine = { name, platform: process.platform, arch: process.arch, sha256: hash('sha256', await readFile(`lib/${name}`)) }
