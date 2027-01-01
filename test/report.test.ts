@@ -72,6 +72,33 @@ test('多条命令不得靠一次成功验收；同名调用不能借用旧证�
   assert.equal(old.checks[0].status, 'passed')
 })
 
+test('仅原生成功评审可建立计划验收，代码块、普通对话和新一轮不得借用结论', async () => {
+  const plan = '# Release\n## 验收\n- `npm test`\n```sh\n- `npm publish`\n```\n- `npm run build`'
+  const message = 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
+  const review = (id, text) => [call(id, 'exit_plan_mode', {plan}),event('tool/result',{message:{toolCallId:id,isError:false,content:[{type:'text',text}]}})]
+  const events = [...review('a','dismissed'), event('assistant/message',{content:message})]
+  assert.deepEqual((await api.inspectSession(session(events))).checks,[])
+  events.push(...review('b',message),call('cmd'),done('cmd',ok))
+  const report = await api.inspectSession(session(events))
+  assert.deepEqual(report.checks.map(c=>c.status),['passed','unknown'])
+  assert.doesNotMatch(JSON.stringify(report),/npm|Release/)
+  events.push(event('turn/start'))
+  assert.deepEqual((await api.inspectSession(session(events))).checks,[])
+})
+
+test('工具累计耗时只计外层，失败、模型重试与裁剪独立计数', async () => {
+  const report = await api.inspectSession(session([
+    call('cmd'),{...done('cmd',{...ok,status:'nonzero',exitCode:3}),time:320},
+    call('p','run_code'),event('tool/ptc-dispatch-start',{parentCallId:'p',subCallId:'sub',name:'read'}),
+    {...event('tool/ptc-dispatch',{subCallId:'sub'}),time:140},{...done('p'),time:170},
+    event('llm/retry'),event('compaction/prune'),
+  ]))
+  assert.equal(report.toolMs,290)
+  assert.equal(report.failed,1)
+  assert.equal(report.retries,1)
+  assert.equal(report.prunes,1)
+})
+
 test('真实 Typert 标记两个会话资源；报告不取回原文，拒绝未知会话与路径', async () => {
   const ctx = new Context()
   const agent = { session: session([]) }

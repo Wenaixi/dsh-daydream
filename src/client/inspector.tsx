@@ -42,6 +42,9 @@ function Report({ client, id, page }: { client: Client; id: string; page: number
       <dt>{t('直接调用', 'Direct calls')}</dt><dd>{data.calls}</dd>
       <dt>{t('PTC 子调用', 'PTC child calls')}</dt><dd>{data.children}</dd>
       <dt>{t('失败', 'Failures')}</dt><dd>{data.failed}</dd>
+      <dt>{t('外层工具累计耗时', 'Cumulative top-level time')}</dt><dd>{data.timed ? `${(data.toolMs/1000).toFixed(2)} s` : unknown}</dd>
+      <dt>{t('模型请求重试', 'Model request retries')}</dt><dd>{data.retries}</dd>
+      <dt>{t('历史裁剪次数', 'History prunes')}</dt><dd>{data.prunes}</dd>
       <dt>{t('五分钟内同段重读', 'Same range reread within 5 min')}</dt><dd>{data.repeatedReads}</dd>
       <dt>{t('其中压缩后重读', 'Of those, after compaction')}</dt><dd>{data.afterCompaction}</dd>
     </dl><small>{t('重读可能是为了核实修改，不能据此判断浪费。', 'Rereads may verify changes and do not prove waste.')}</small></>}

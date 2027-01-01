@@ -24,6 +24,27 @@ function argsOf(value: unknown): Row {
   try { return row(JSON.parse(value)) } catch { return {} }
 }
 
+const approved = 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
+function planCommands(plan: string) {
+  const commands = new Set<string>()
+  let section = false, fence = ''
+  for (const line of plan.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]
+    if (marker) {
+      if (!fence) fence = marker
+      else if (marker.startsWith(fence)) fence = ''
+      continue
+    }
+    if (fence) continue
+    if (/^#{1,6}\s/.test(line)) section = /验收|验证|\b(?:verification|acceptance|checks)\b/i.test(line)
+    if (!section) continue
+    const command = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?:(?:执行|运行|run)\s*)?`([^`]+)`[。. ]*$/i.exec(line)?.[1]
+    if (command && command.length <= 4096) commands.add(command.trim())
+    if (commands.size === 100) break
+  }
+  return [...commands]
+}
+
 function addUsage(total: Usage, usage: Row) {
   for (const key of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) {
     const count = usage[key + 'Tokens']
@@ -38,16 +59,18 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
   const usage: Usage = { input: null, output: null, cacheRead: null, cacheWrite: null }
   const summaryUsage = { ...usage }
   const report = { events: end - start, truncated: start > session.inheritedEventCount, steps: 0,
-    compactions: 0, usage, summaryUsage, calls: 0, children: 0, failed: 0, repeatedReads: 0, afterCompaction: 0 }
+    compactions: 0, prunes: 0, retries: 0, toolMs: 0, timed: 0, usage, summaryUsage,
+    calls: 0, children: 0, failed: 0, repeatedReads: 0, afterCompaction: 0 }
   const jobs = new Map<string, Job>()
   const reads = new Map<string, { time: number; generation: number }>()
-  type Call = { segments: string[] }
+  type Call = { segments: string[]; started?: number; plan?: string[] }
   const pending = new Map<string, Call>()
   let generation = 0
   let checks: (Check & { content: string; latest?: Call })[] = []
 
-  function begin(id: string, name: unknown, args: Row) {
-    const call: Call = { segments: [] }
+  function begin(id: string, name: unknown, args: Row, started?: number) {
+    const call: Call = { segments: [], started }
+    if (name === 'exit_plan_mode' && typeof args.plan === 'string' && args.plan.length <= 65536) call.plan = planCommands(args.plan)
     if (name === 'read' || name === 'dd_read') {
       for (const item of Array.isArray(args.files) ? args.files.slice(0, 16) : [args]) {
         const a = row(item)
@@ -58,7 +81,7 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
     }
     const command = (name === 'dd_bash' || name === 'bash' || name === 'pwsh') && typeof args.command === 'string' ? args.command.trim() : undefined
     if (command) for (const check of checks) {
-      if (check.content === command || /^[^`]*`([^`]+)`[^`]*$/.exec(check.content)?.[1] === command) {
+      if (check.content === command || /^(?:(?:执行|运行|run)\s*)?`([^`]+)`[。.]?$/i.exec(check.content)?.[1] === command) {
         check.latest = call
         check.exitCode = null
         check.status = 'unknown'
@@ -67,11 +90,19 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
     pending.set(id, call)
   }
 
-  function finish(id: string, failed: boolean, meta: Row, time: number) {
+  function finish(id: string, failed: boolean, meta: Row, time: number, content: unknown) {
     const call = pending.get(id)
     if (!call) return
     pending.delete(id)
-    if (failed) report.failed++
+    if (call.started !== undefined && Number.isFinite(time) && time >= call.started) {
+      report.toolMs += time - call.started
+      report.timed++
+    }
+    if (!failed && call.plan?.length && Array.isArray(content) && content.length === 1 &&
+        content[0]?.type === 'text' && content[0].text === approved) {
+      checks = call.plan.map((command,i)=>({index:i+1,content:command,todoStatus:'pending',status:'unknown',exitCode:null}))
+    }
+    if (failed || ['nonzero','denied','aborted','timedOut','runnerFailed','signaled'].includes(String(meta.status))) report.failed++
     else for (const segment of new Set(call.segments)) {
       const previous = reads.get(segment)
       if (previous && time >= previous.time && time - previous.time <= 300000) {
@@ -97,22 +128,28 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
     for (const event of page) {
       const type: string = event.type
       const d = row(event.data)
+      if (type === 'turn/start' || (type === 'plan/mode' && d.active === true)) {
+        checks = []
+        pending.clear()
+      }
+      if (type === 'tool/result' && typeof event.surfaceOp === 'object') continue
       if (type === 'step/start') report.steps++
+      if (type === 'llm/retry') report.retries++
       if (type === 'assistant/message') addUsage(usage, row(d.usage))
       if (type === 'compaction/summary') addUsage(summaryUsage, row(d.usage))
       if (type === 'compaction/end' && d.error === undefined) { report.compactions++; generation++ }
-      if (type === 'compaction/prune') generation++
+      if (type === 'compaction/prune') { generation++; report.prunes++ }
       if (type === 'tool/call' && typeof d.callId === 'string') {
         report.calls++
-        begin(d.callId, d.name, argsOf(d.arguments))
+        begin(d.callId, d.name, argsOf(d.arguments), event.time)
       } else if (type === 'tool/result') {
         const message = row(d.message)
-        if (typeof message.toolCallId === 'string') finish(message.toolCallId, !!message.isError, row(d.meta), event.time)
+        if (typeof message.toolCallId === 'string') finish(message.toolCallId, !!message.isError, row(d.meta), event.time, message.content)
       } else if (type === 'tool/ptc-dispatch-start' && typeof d.subCallId === 'string' && typeof d.parentCallId === 'string' && pending.has(d.parentCallId)) {
         report.children++
-        begin(d.subCallId, d.name, row(d.arguments))
+        begin(d.subCallId, d.name, argsOf(d.arguments))
       } else if (type === 'tool/ptc-dispatch' && typeof d.subCallId === 'string') {
-        finish(d.subCallId, !!d.isError, row(d.meta), event.time)
+        finish(d.subCallId, !!d.isError, row(d.meta), event.time, d.content)
       } else if (type === 'todo/write' && Array.isArray(d.todos)) {
         checks = d.todos.slice(0, 100).flatMap((item, i) => {
           const { content, status } = row(item)
