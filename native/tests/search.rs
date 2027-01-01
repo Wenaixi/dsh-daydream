@@ -49,10 +49,10 @@ fn context_is_merged_and_matches_are_lines() {
     let mut q = json!({"v":1,"tool":"grep","pattern":"find","caseSensitive":false,"context":1});
     let result = run(d.path(),q.clone());
     assert_eq!(result["total"],2);
-    let lines = result["matches"].as_array().unwrap();
+    let lines = result["groups"][0]["rows"].as_array().unwrap();
     assert_eq!(lines.len(),5);
     assert_eq!(lines[1]["byteOffset"],9);
-    assert_eq!(lines[2]["context"],true);
+    assert!(lines[2].get("byteOffset").is_none());
     q["view"] = json!("count");
     assert_eq!(run(d.path(),q)["counts"],json!([{"path":"src/中 文.ts","count":2}]));
 }
