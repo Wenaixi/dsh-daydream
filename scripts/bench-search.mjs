@@ -1,6 +1,7 @@
 // 在托管 CI 解包本次交付物，比较同一个宿主、同一文件集、同一工具入口。
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, appendFile, rm, readFile, realpath } from 'node:fs/promises'
+import { hash } from 'node:crypto'
+import { mkdtemp, mkdir, writeFile, appendFile, rm, readFile, readdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -24,6 +25,8 @@ try {
   const dir=join(stage,'package','lib')
   const exe=process.platform==='win32'?'dd-search.exe':'dd-search'
   const executable=join(dir,exe)
+  assert.ok(!(await readdir(join(stage,'package'))).includes('runtime'))
+  assert.deepEqual((await readdir(dir)).sort(),['client.js',exe,'index.js'])
   const plugin=(await import(pathToFileURL(join(dir,'index.js')).href)).default
   const t={after:fn=>cleanup.push(fn)}
   const host=await fixture(t)
@@ -107,7 +110,7 @@ try {
   assert.match(basename(launched[0]),/^rg(\.exe)?$/)
   await binding.dispose()
   assert.ok(names().includes('glob') && !names().includes('dd_glob'))
-  const summary=table.join('\n')+'\n'
+  const summary=table.join('\n')+`\n\n${basename(file)} · SHA-256: ${hash('sha256',await readFile(file))}\n`
   console.log(summary)
   await appendFile(process.env.GITHUB_STEP_SUMMARY,summary)
   await writeFile('dist/search-benchmark.md',summary)
