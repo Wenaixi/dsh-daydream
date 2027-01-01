@@ -296,19 +296,19 @@ fn search(base: &Path, query: Query) -> Result<Value, &'static str> {
                     || !e.file_type().is_some_and(|t| t.is_dir())
                     || roots.iter().any(|name| name == e.file_name()))
         })
-        .threads(if early > 0 { 1 } else { threads });
+        .threads(threads);
     if scope == "project" {
         walk.add_custom_ignore_filename(".rgignore");
     }
     if glob && patterns.is_empty() {
         walk.max_depth(Some(1));
     }
-    walk.build_parallel().run(|| {
+    let visitor = || {
         let mut buffer = Vec::new();
         let scanner = scanner.clone();
         let answers = &results;
         let filters = &filters;
-        Box::new(move |item| {
+        move |item: Result<ignore::DirEntry, ignore::Error>| {
             let skip = |reason| {
                 answers.lock().unwrap().partial = Some(reason);
                 WalkState::Continue
@@ -369,8 +369,19 @@ fn search(base: &Path, query: Query) -> Result<Value, &'static str> {
                 }
             }
             answers.lock().unwrap().add(file, early)
-        })
-    });
+        }
+    };
+    // 定位和 macOS 文件名遍历避免创建线程及等待工作队列清空。
+    if early > 0 || threads == 1 || (glob && cfg!(target_os = "macos")) {
+        let mut visit = visitor();
+        for entry in walk.build() {
+            if matches!(visit(entry), WalkState::Quit) {
+                break;
+            }
+        }
+    } else {
+        walk.build_parallel().run(|| Box::new(visitor()));
+    }
     Ok(results.into_inner().unwrap().finish(view))
 }
 
