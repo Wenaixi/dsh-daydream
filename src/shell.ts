@@ -21,7 +21,7 @@ function psQuote(value: string) {
   return literal === escaped ? `'${literal}'` : `('${literal}')`
 }
 
-function commandFor(name: string, niu: string | undefined, { command, script_path }: Args) {
+export function commandFor(name: string, niu: string | undefined, { command, script_path }: Args) {
   if (!niu) {
     if (name !== 'bash') throw new Error('Niubash 未就绪，请使用原生工具。')
     return command ?? `exec bash -- ${bashQuote(script_path!)}`
@@ -78,7 +78,8 @@ export function shellTool(env: ToolEnv, niuPath?: string): ToolDefinition {
       if (args.timeoutMs !== undefined && !(args.timeoutMs > 0)) throw new ToolArgsError(['timeoutMs 必须大于零。'])
       if (!args.run_in_background && args.timeoutMs === undefined && options.waitMs) args.timeoutMs = options.waitMs
       const request = { ...args, command: commandFor(original.name, niuPath, raw as Args) }
-      const value = await env.invoke(request, exec) as Result
+      const direct = niuPath && command && original.name === 'pwsh' ? {path:niuPath, command} : undefined
+      const value = await env.invoke(request, exec, direct) as Result
       const result = { ...value, ...state(value) }
       if (result.kind !== 'background') {
         const text = nativeText(request, value)

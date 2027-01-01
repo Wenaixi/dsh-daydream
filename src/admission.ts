@@ -9,6 +9,7 @@ import type { Capability, Options } from './options.ts'
 import type { ToolFactory } from './contracts.ts'
 import { ResultStore } from './results.ts'
 import { trackReads } from './repeat.ts'
+import { fastShell } from './fast-shell.ts'
 
 const capabilities = ['read','glob','grep','bash'] as const
 const alternatives = {
@@ -102,7 +103,8 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
             const gate = await ctx.waterfall(scopeTarget(registry,agent),'tools/pre-execute',request,async()=>({kind:'allow' as const}))
             return gate.kind === 'allow' && live()
           },
-          invoke: (args,exec) => invoke(ctx,source,args,exec,live),
+          invoke: (args,exec,direct) => invoke(ctx,direct && key === 'bash'
+            ? fastShell(ctx,source,direct.path,direct.command,live) : source,args,exec,live),
           save: (exec,text) => exec.host || exec.agent !== agent ? undefined : store.save(agent,text,settings,live,kind),
           load: (exec,ref) => exec.host || exec.agent !== agent ? undefined : store.load(agent,ref,kind),
         })
