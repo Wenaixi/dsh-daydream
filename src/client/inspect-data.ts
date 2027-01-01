@@ -64,7 +64,9 @@ async function reports(ctx: Context, signal: AbortSignal) {
   })
   await mount.pending
   signal.throwIfAborted()
-  return (ctx as Client).remote.daydream
+  const service = ctx.get('remote:daydream') as Client['remote']['daydream'] | undefined
+  if (!service) throw new Error('会话报告服务未挂载')
+  return service
 }
 
 export async function readReport(ctx: Context, id: string, signal: AbortSignal) {

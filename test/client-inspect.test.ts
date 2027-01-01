@@ -36,14 +36,19 @@ test('关闭后中止请求，迟到的结果不能显示', async () => {
   assert.deepEqual(values, [])
 })
 
+function remoteContext(remote, effect = (fn: Function) => fn()) {
+  return { effect, remote: { $mount: remote.$mount, get daydream() { throw Error('cannot get remote:daydream without inject') } },
+    get: (name:string) => name === 'remote:daydream' ? remote.daydream : undefined }
+}
+
 test('按需挂载远端并传递会话与取消信号，授权失败不返回数据', async () => {
   const { readReport } = load('inspect-data.ts')
   const calls: unknown[] = []
-  const ctx = { effect: (fn: Function) => fn(), remote: { $mount: async ({ descriptors }: { descriptors: {method: string}[] }) => {
+  const ctx = remoteContext({ $mount: async ({ descriptors }: { descriptors: {method: string}[] }) => {
     calls.push(descriptors.map(d => d.method)); return async () => {}
   }, daydream: {
     inspect: async (...args: unknown[]) => { calls.push(args); return { ok: false } },
-  } } }
+  } })
   const controller = new AbortController()
   await assert.rejects(readReport(ctx, 'B', controller.signal))
   assert.deepEqual(calls, [['inspect', 'recall'], ['B', controller.signal]])
@@ -53,7 +58,7 @@ test('首次挂载失败可重试，报告和回看共享贡献，卸载只释�
   const { readReport, recall } = load('inspect-data.ts')
   const disposers: Function[] = []
   let mounts = 0, releases = 0
-  const ctx = { effect: (fn: Function) => disposers.push(fn()), remote: {
+  const ctx = remoteContext({
     async $mount() {
       if (++mounts === 1) throw Error('断开')
       return async () => { releases++ }
@@ -62,7 +67,7 @@ test('首次挂载失败可重试，报告和回看共享贡献，卸载只释�
       inspect: async () => ({ ok: true, value: { events: 8 } }),
       recall: async () => ({ ok: true, value: '旧值' }),
     },
-  } }
+  }, (fn: Function) => disposers.push(fn()))
   const signal = new AbortController().signal
   await assert.rejects(readReport(ctx, 'A', signal), /断开/)
   assert.deepEqual(await Promise.all([readReport(ctx, 'A', signal), recall(ctx, 'A', 'ref', signal)]), [{ events: 8 }, '旧值'])
