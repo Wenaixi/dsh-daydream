@@ -13,7 +13,7 @@ import { globTool, grepTool } from '../src/search.ts'
 async function fixture(t: TestContext, files: Record<string, string>) {
   const home = await mkdtemp(join(tmpdir(), 'dd-search-'))
   t.after(() => rm(home, { recursive: true, force: true }))
-const cwd = join(home, 'repo')
+  const cwd = join(home, 'repo')
   await mkdir(join(cwd, '.git'), { recursive: true })
   await writeFile(join(home, 'badconfig'), '--no-ignore\n')
   for (const [path, data] of Object.entries(files)) {
@@ -67,7 +67,7 @@ const cwd = join(home, 'repo')
     paths: string[], total: number, atLeast: number, scope: string, complete: boolean, cursor: string,
     counts: { path: string, count: number }[], matches: { path: string, line: number, text: string, byteOffset: number, context?: boolean }[],
   }
-  return { state, cwd, cache, run, grep, glob, exec }
+  return { state, cwd, cache, run, grep, glob, exec, env }
 }
 
 test('正向多模式遵守忽略规则，保留隐藏项，显式扩围不涉及兄弟目录', async t => {
@@ -122,6 +122,17 @@ test('长上下文按预算返回，撤权后续页不泄露周边行', async t 
   const second = await run({ cursor: first.cursor }, grep)
   assert.deepEqual(second.matches.map(row => row.text), ['hit', 'hit'])
   assert.equal(state.starts, 1)
+})
+
+test('超出单页预算的前文要能够续取，最后一页没有重复和遗漏', async t => {
+  const {run,grep,env,state} = await fixture(t,{'a':('a'.repeat(500)+'\n').repeat(10)+'needle\n'})
+  env.options.budget=4096
+  const first = await run({pattern:'needle',context:10},grep)
+  assert.equal(first.complete,false)
+  assert.ok(first.cursor)
+  const second = await run({cursor:first.cursor},grep)
+  assert.deepEqual([...first.matches,...second.matches].map(x=>x.line).sort((a,b)=>a-b),Array.from({length:11},(_,i)=>i+1))
+  assert.equal(state.starts,1)
 })
 
 test('空目录和无匹配不冒充错误；拒绝无授权、远端、链接、元数据和异常参数', async t => {

@@ -136,6 +136,56 @@ fn skipped_file_becomes_partial_not_zero_hits() {
     assert!(out.get("total").is_none());
 }
 
+#[test]
+fn utf16_bom_is_text_on_both_byte_orders() {
+    let d = repo();
+    for big in [false, true] {
+        let bytes: Vec<u8> = "\u{feff}中文 hit\n"
+            .encode_utf16()
+            .flat_map(|u| if big { u.to_be_bytes() } else { u.to_le_bytes() })
+            .collect();
+        fs::write(d.path().join("utf16.txt"), bytes).unwrap();
+        let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"hit"}));
+        assert_eq!(out["total"], 1);
+        assert_eq!(out["groups"][0]["rows"][0]["text"], "中文 hit");
+    }
+}
+
+#[test]
+fn dense_results_preserve_the_prefix_and_report_incompleteness() {
+    let d = repo();
+    fs::write(d.path().join("dense"), "match\n".repeat(33_000)).unwrap();
+    let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"match"}));
+    assert_eq!(out["complete"], false);
+    assert_eq!(out["atLeast"], 32_768);
+    assert_eq!(out["groups"][0]["rows"][0]["line"], 1);
+}
+
+#[test]
+fn one_process_answers_separate_requests_without_cross_talk() {
+    let d = repo();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dd-search"))
+        .current_dir(d.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    for pattern in ["Find", "absent", "find"] {
+        let q = json!({"v":1,"tool":"grep","pattern":pattern});
+        writeln!(input, "{q}").unwrap();
+    }
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let totals: Vec<Value> = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["total"].clone())
+        .collect();
+    assert_eq!(totals, vec![json!(1), json!(0), json!(1)]);
+}
+
 #[cfg(unix)]
 #[test]
 fn links_are_not_traversed_or_accepted_as_roots() {
