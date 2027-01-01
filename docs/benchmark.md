@@ -1,13 +1,24 @@
 # A10 · Windows 本地工具基准（2027-01-02）
 
-**部分达标。** 同样读完 8 个文件，外部工具调用由 8 次降到 1 次，热态中位数在两组都下降。长失败日志回看 31 次，命令启动计数保持 31。短命令未达目标：`dd_bash` 热中位数比原生 `pwsh` 高 105.929 ms（10.5%）。两组完整 grep 也较慢，glob 中位数相近。不据此宣称全面提速。
+**部分达标。** 同样读完 8 个文件，外部工具调用由 8 次降到 1 次，热态中位数在两组都下降。长失败日志回看 31 次，命令启动计数保持 31。首轮嵌套终端慢 10.5%，改为下述直接启动后，本地完全访问条件下的短命令快约 59%。完整 grep 较慢，glob 中位数相近。不据此宣称全面提速。
+
+## 直启优化复测
+
+对提交 `d17ca9c` 的 [正式接管路径](../test/launch.test.ts) 在相同机器单独运行。设下文的 `DD_TEST_DSH_RUNTIME` 及 `$env:DD_BENCH_LAUNCH='1'` 后执行 `node --test test/launch.test.ts`。每边一次预热，随后交替 30 次，调用返回后校验输出、退出码、实际子进程参数与总启动次数。工具注册和引擎准备不计时。原生 `pwsh` 在该隔离环境选中 `powershell.exe`；此处不能推断 PowerShell 7 在其他机器的耗时。
+
+| 单次短命令 | 中位数 ms | P95 ms |
+|---|---:|---:|
+| 原生 pwsh | 624.573 | 1149.369 |
+| dd_bash 直启 Niubash | 256.385 | 395.621 |
+
+该测试使用实际 DSH 工具管线和子进程、测试用会话及完全访问策略。受限、申请额外权限、执行脚本文件或执行器不匹配时不走直启；原来的嵌套对照仍保留在下面。两轮采集的主机负载不相同，不跨表相减。
 
 ## 复现与口径
 
 Windows x64 10.0.26200，Node v26.14.0，PowerShell 7.7.1，DSH 0.4.0-rc.1，Niubash 1.5.8。需要本仓已装依赖、Git、离线 Windows 引擎包及带本地子进程组件的 DSH 安装前缀。在仓根执行：
 
 ```powershell
-$env:DD_TEST_DSH_RUNTIME = 'C:/Users/Administrator/.dsh/dsh-runtimes/dsh-0.4.0-rc.1'
+$env:DD_TEST_DSH_RUNTIME = (Resolve-Path "$env:DSH_INSTALL_DIR/../../..").Path
 node scripts/bench.mjs
 ```
 
