@@ -139,6 +139,7 @@ test('空目录和无匹配不冒充错误；拒绝无授权、远端、链接�
   const { run, cwd, state, grep, glob, exec } = await fixture(t, {})
   await mkdir(join(cwd, 'empty'))
   await symlink(join(cwd, 'empty'), join(cwd, 'alias'), 'junction')
+  await assert.rejects(run({path:'../nonexistent'}),/当前工作区/)
   for (const args of [{ pattern: [] }, { path: 'alias' }, { path: '.git' }, { path: 'x\0' }]) await assert.rejects(run(args))
   await assert.rejects(run({ pattern: 'x', context: 11 }, grep))
   await assert.rejects(run({}, glob, { ...exec, host: { id: 'remote' } } as ToolRunContext))

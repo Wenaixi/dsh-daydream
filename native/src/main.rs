@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::fs::{self, Metadata};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -57,8 +57,8 @@ fn linked(meta: &Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
-fn validate_root(root: &Path) -> Result<(), &'static str> {
-    let mut path = PathBuf::new();
+fn validate_root(base:&Path, root: &Path) -> Result<PathBuf, &'static str> {
+    let mut path = base.to_path_buf();
     for component in root.components() {
         match component {
             Component::CurDir => continue,
@@ -70,7 +70,7 @@ fn validate_root(root: &Path) -> Result<(), &'static str> {
             return Err("unsupported search root");
         }
     }
-    Ok(())
+    Ok(path)
 }
 
 // 文件名和相对路径分开编译，正向过滤不能改变目录忽略策略。
@@ -207,7 +207,7 @@ impl Answers {
     }
 }
 
-fn search(query: Query) -> Result<Value, &'static str> {
+fn search(base:&Path, query: Query) -> Result<Value, &'static str> {
     let root = query.root.as_deref().unwrap_or(Path::new("."));
     let glob = query.tool == Tool::Glob;
     let view = query
@@ -242,7 +242,8 @@ fn search(query: Query) -> Result<Value, &'static str> {
     } else {
         Some(scan::Scanner::new(&query, view)?)
     };
-    validate_root(root)?;
+    let absolute = validate_root(base, root)?;
+    let root = absolute.as_path();
     let results = Mutex::new(Answers::default());
     let mut walk = WalkBuilder::new(root);
     let threads = std::thread::available_parallelism()
@@ -287,7 +288,7 @@ fn search(query: Query) -> Result<Value, &'static str> {
                 return WalkState::Continue;
             }
             let path = entry.path();
-            let Some(raw) = path.strip_prefix(".").unwrap_or(path).to_str() else {
+            let Some(raw) = path.strip_prefix(base).ok().and_then(Path::to_str) else {
                 return skip("non-UTF-8 path");
             };
             let path_str = if cfg!(windows) {
@@ -317,8 +318,9 @@ fn search(query: Query) -> Result<Value, &'static str> {
                     return WalkState::Quit;
                 }
                 match scanner.scan(path, &mut buffer, remaining) {
-                    Ok((0, _)) => return WalkState::Continue,
-                    Ok((count, rows)) => {
+                    Ok((0, _, _)) => return WalkState::Continue,
+                    Ok((count, rows, truncated)) => {
+                        if truncated {answers.lock().unwrap().partial=Some("matching rows limited; narrow the search");}
                         file.count = count;
                         file.rows = rows;
                     }
@@ -331,23 +333,27 @@ fn search(query: Query) -> Result<Value, &'static str> {
     Ok(results.into_inner().unwrap().finish(view))
 }
 
-fn request() -> Result<Value, &'static str> {
-    let mut input = Vec::new();
-    io::stdin()
-        .take(MAX_INPUT + 1)
-        .read_to_end(&mut input)
-        .map_err(|_| "stdin read failed")?;
-    if input.len() as u64 > MAX_INPUT {
-        return Err("request too large");
-    }
-    search(serde_json::from_slice(&input).map_err(|_| "invalid search request")?)
-}
-
 fn main() -> io::Result<()> {
-    let answer = request().unwrap_or_else(|error| json!({"v":1,"error":error}));
-    let bytes = serde_json::to_vec(&answer)?;
-    if bytes.len() > MAX_OUTPUT {
-        return io::stdout().write_all(br#"{"v":1,"error":"result too large; narrow the search"}"#);
+    // 工作区由宿主确定，绝不从查询帧中切换。进程本身不占用工作区目录句柄。
+    let base = match std::env::args_os().nth(1) {
+        Some(path) => PathBuf::from(path),
+        None => std::env::current_dir()?,
+    };
+    if !base.is_absolute() {return Err(io::Error::other("invalid workspace"));}
+    let mut stdin = io::stdin().lock();
+    let mut stdout = io::stdout().lock();
+    loop {
+        let mut input = Vec::new();
+        let size = (&mut stdin).take(MAX_INPUT+2).read_until(b'\n',&mut input)?;
+        if size == 0 {return Ok(());}
+        if size as u64 > MAX_INPUT+1 {return Err(io::Error::other("request too large"));}
+        let answer = serde_json::from_slice(&input).map_err(|_|"invalid search request")
+            .and_then(|query| search(&base,query)).unwrap_or_else(|error|json!({"v":1,"error":error}));
+        let bytes = serde_json::to_vec(&answer)?;
+        if bytes.len() > MAX_OUTPUT {
+            stdout.write_all(br#"{"v":1,"error":"result too large; narrow the search"}"#)?;
+        } else {stdout.write_all(&bytes)?;}
+        stdout.write_all(b"\n")?;
+        stdout.flush()?;
     }
-    io::stdout().write_all(&bytes)
 }

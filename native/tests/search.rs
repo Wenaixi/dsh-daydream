@@ -142,7 +142,13 @@ fn utf16_bom_is_text_on_both_byte_orders() {
     for big in [false, true] {
         let bytes: Vec<u8> = "\u{feff}中文 hit\n"
             .encode_utf16()
-            .flat_map(|u| if big { u.to_be_bytes() } else { u.to_le_bytes() })
+            .flat_map(|u| {
+                if big {
+                    u.to_be_bytes()
+                } else {
+                    u.to_le_bytes()
+                }
+            })
             .collect();
         fs::write(d.path().join("utf16.txt"), bytes).unwrap();
         let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"hit"}));

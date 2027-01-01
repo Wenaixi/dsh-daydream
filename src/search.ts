@@ -71,17 +71,16 @@ async function page(env: ToolEnv, exec: ToolRunContext, data: Result, limit: num
   const { paths, matches: stored, counts, ...meta } = data
   const matches = stored && !env.allowed('read', exec) ? stored.filter(row => !row.context) : stored
   const rows = paths ?? counts ?? matches ?? []
-  let left = env.options.budget - 320, hits = 0, end = 0, start = 0
+  let left = env.options.budget - 320, hits = 0, end = 0
   for (const row of rows) {
     const context = typeof row !== 'string' && 'context' in row && row.context
     const cost = typeof row === 'string' ? row.length + 1 : row.path.length + 24 + ('text' in row ? row.text.length : 0)
-    if ((!context && hits >= limit) || (hits && cost > left)) break
+    if ((!context && hits >= limit) || (end > 0 && cost > left)) break
     end++
     left -= cost
-    if (!hits && left < 0) start = context ? end : end - 1
     if (!context) hits++
   }
-  if (end < rows.length && meta.atLeast === undefined) {
+  if (end < rows.length) {
     const rest = paths ? { paths: paths.slice(end) } : counts ? { counts: counts.slice(end) } : { matches: matches!.slice(end) }
     const ref = env.save(exec, JSON.stringify({ ...meta, ...rest }))
     if (ref) meta.cursor = ref
@@ -91,7 +90,7 @@ async function page(env: ToolEnv, exec: ToolRunContext, data: Result, limit: num
   if (paths) return { ...meta, paths: paths.slice(0, end) }
   if (counts) return { ...meta, counts: counts.slice(0, end) }
   const visible = []
-  for (const row of matches!.slice(start,end)) {
+  for (const row of matches!.slice(0,end)) {
     exec.signal.throwIfAborted()
     if (!row.context || !env.preview || await env.preview(row.path,row.line,exec)) visible.push(row)
   }
@@ -140,6 +139,8 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
   if (!isAbsolute(cwd)) throw new Error('无法确认工作目录')
   check(q.path ?? '.', 4096)
   const root = resolve(cwd, q.path ?? '.')
+  const target = relative(cwd,root).split(sep).join('/') || '.'
+  if (isAbsolute(target) || target.split('/').includes('..')) invalid('搜索目录须在当前工作区内')
   const parts = root.split(sep)
   if (parts.some(part => GLOB_VCS_EXCLUDES.includes(part.toLowerCase()))) invalid('不搜索版本控制元数据')
   for (let path = root; path !== cwd && path !== resolve(path, '..'); path = resolve(path, '..')) {
@@ -147,8 +148,6 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
     if (!info || info.type === 'symlink' || info.type === 'other') invalid('请选择普通文件或非链接目录')
   }
   const locate = q.intent === 'locate' && !q.sort && view !== 'count'
-  const target = relative(cwd,root).split(sep).join('/') || '.'
-  if (isAbsolute(target) || target.split('/').includes('..')) invalid('搜索目录须在当前工作区内')
   if (!env.allowed(tool,exec)) throw Error('搜索权限已撤销')
   if (env.searchBinary) {
     const result = await runSearch(env,exec,env.searchBinary,cwd,{

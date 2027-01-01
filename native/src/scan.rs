@@ -53,6 +53,7 @@ impl Row {
 #[derive(Clone)]
 pub struct Scanner {
     matcher: Regex,
+    plain: bool,
     declaration: Option<Regex>,
     context: usize,
     files_only: bool,
@@ -76,9 +77,15 @@ impl Scanner {
             .size_limit(8 << 20)
             .build()
             .map_err(|_| "invalid or oversized regex")?;
-        let declaration=(view=="definitions").then(||Regex::new(r"^\s*(?:(?:export|public|private|static|async|default|pub)\s+)*(?:function|class|interface|type|enum|const|let|var|def|fn|struct|func|trait|impl|module)\s+").unwrap());
+        let declaration = (view == "definitions").then(|| {
+            Regex::new(concat!(
+                r"^\s*(?:(?:export|public|private|static|async|default|pub)\s+)*",
+                r"(?:function|class|interface|type|enum|const|let|var|def|fn|struct|func|trait|impl|module)\s+"
+            )).unwrap()
+        });
         Ok(Self {
             matcher,
+            plain: query.literal == Some(true) || regex::escape(pattern) == pattern,
             declaration,
             context: if view == "content" {
                 query.context.unwrap_or(0)
@@ -95,7 +102,7 @@ impl Scanner {
         path: &Path,
         buf: &mut Vec<u8>,
         limit: usize,
-    ) -> Result<(usize, Vec<Row>), &'static str> {
+    ) -> Result<(usize, Vec<Row>, bool), &'static str> {
         let meta = fs::symlink_metadata(path).map_err(|_| "file metadata unavailable")?;
         if linked(&meta) || !meta.is_file() {
             return Err("unsupported file");
@@ -110,8 +117,28 @@ impl Scanner {
         if buf.len() as u64 > MAX_FILE {
             return Err("files over 16 MiB skipped");
         }
+        // BOM 先于二进制判定；返回位置按解码后的 UTF-8 字节计。
+        let decoded;
+        let buf = if buf.starts_with(b"\xff\xfe") || buf.starts_with(b"\xfe\xff") {
+            if !buf.len().is_multiple_of(2) {
+                return Err("incomplete UTF-16 file");
+            }
+            let big = buf[0] == 0xfe;
+            let units = buf[2..].chunks_exact(2).map(|pair| {
+                let bytes = [pair[0], pair[1]];
+                if big {u16::from_be_bytes(bytes)} else {u16::from_le_bytes(bytes)}
+            });
+            decoded = char::decode_utf16(units).collect::<Result<String,_>>().map_err(|_|"invalid UTF-16 file")?;
+            decoded.as_bytes()
+        } else {
+            buf.strip_prefix(b"\xef\xbb\xbf").unwrap_or(buf)
+        };
         if memchr(0, buf).is_some() {
-            return Ok((0, vec![]));
+            return Ok((0, vec![], false));
+        }
+        // 含锚点或跨行语义的正则不能用整文件阴性结果排除逐行命中。
+        if self.plain && !self.matcher.is_match(buf) {
+            return Ok((0, vec![], false));
         }
         let mut hits = 0;
         let mut rows = Vec::new();
@@ -131,7 +158,10 @@ impl Scanner {
                 .filter(|_| self.declaration.as_ref().is_none_or(|r| r.is_match(text)));
             if let Some(found) = hit {
                 if self.files_only {
-                    return Ok((1, vec![]));
+                    return Ok((1, vec![], false));
+                }
+                if !self.count_only && rows.len()+previous.len() >= MAX_ROWS {
+                    return Ok((hits,rows,true));
                 }
                 hits += 1;
                 if self.count_only {
@@ -146,6 +176,7 @@ impl Scanner {
                     break;
                 }
             } else if line <= until {
+                if rows.len() >= MAX_ROWS {return Ok((hits,rows,true));}
                 rows.push(Row::new(line, text, None));
             } else if self.context > 0 {
                 if previous.len() == self.context {
@@ -153,10 +184,7 @@ impl Scanner {
                 }
                 previous.push_back((line, text));
             }
-            if rows.len() > MAX_ROWS {
-                return Err("too many matching rows in one file");
-            }
         }
-        Ok((hits, rows))
+        Ok((hits, rows, false))
     }
 }
