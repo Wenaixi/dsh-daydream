@@ -15,7 +15,7 @@ pub struct Row {
     line: usize,
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    byte_offset: Option<usize>,
+    pub byte_offset: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     window_start: Option<usize>,
 }

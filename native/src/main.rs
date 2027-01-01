@@ -6,7 +6,7 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use ignore::{WalkBuilder, WalkState};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, Metadata};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -77,11 +77,13 @@ fn validate_root(base: &Path, root: &Path) -> Result<PathBuf, &'static str> {
 struct Filters {
     names: GlobSet,
     paths: GlobSet,
+    roots: Vec<OsString>,
 }
 impl Filters {
     fn new(patterns: &[String]) -> Result<Self, &'static str> {
         let mut names = GlobSetBuilder::new();
         let mut paths = GlobSetBuilder::new();
+        let mut roots = Vec::new();
         if patterns.len() > 16 {
             return Err("too many filters");
         }
@@ -95,27 +97,39 @@ impl Filters {
                 .backslash_escape(false)
                 .build()
                 .map_err(|_| "invalid glob")?;
-            if pat.contains('/') {
+            if let Some((dir, _)) = pat.split_once('/') {
+                if !dir.is_empty() && !dir.contains(['*', '?', '[', '{']) {
+                    roots.push(OsString::from(dir));
+                }
                 paths.add(glob);
             } else {
                 names.add(glob);
             }
         }
+        // 只要有一个模式可能跨目录匹配，就不能剪枝。
+        if roots.len() != patterns.len() {
+            roots.clear();
+        }
         Ok(Self {
+            roots,
             names: names.build().map_err(|_| "invalid name filters")?,
             paths: paths.build().map_err(|_| "invalid path filters")?,
         })
     }
     fn accepts(&self, path: &Path, root: &Path) -> bool {
         let name = path.file_name().unwrap_or_default();
+        if self.paths.is_empty() {
+            return self.names.is_empty() || self.names.is_match(name);
+        }
+        if self.names.is_match(name) {
+            return true;
+        }
         let rel = path
             .strip_prefix(root)
             .ok()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new(name));
-        (self.names.is_empty() && self.paths.is_empty())
-            || self.names.is_match(name)
-            || self.paths.is_match(rel)
+        self.paths.is_match(rel)
     }
 }
 
@@ -135,31 +149,48 @@ struct Answers {
     stop: bool,
 }
 
+// 控制字符最多转义为六个字节。为帧头和各行的数字字段另留空间。
+fn json_cost(text: &str) -> usize {
+    text.bytes()
+        .map(|b| match b {
+            0..=31 => 6,
+            b'"' | b'\\' => 2,
+            _ => 1,
+        })
+        .sum()
+}
+
 impl Answers {
-    fn add(&mut self, file: FileResult, stop_after: usize) -> WalkState {
+    fn add(&mut self, mut file: FileResult, stop_after: usize) -> WalkState {
         if self.stop {
             return WalkState::Quit;
         }
-        let cost = file.path.len()
-            + 64
-            + file
-                .rows
-                .iter()
-                .map(|r| r.text.len() + file.path.len() + 112)
-                .sum::<usize>();
-        if self.bytes + cost > MAX_OUTPUT || self.files.len() >= 100_000 {
-            self.partial = Some("result limit reached; narrow the search");
+        let limit = MAX_OUTPUT - 512;
+        self.bytes += json_cost(&file.path) + 64;
+        if self.bytes > limit || self.files.len() >= 100_000 {
             self.stop = true;
         } else {
-            self.bytes += cost;
-            self.hits += file.count;
-            self.files.push(file);
-            if stop_after > 0 && self.hits >= stop_after {
-                self.partial = Some("locate stopped early");
+            for (i, row) in file.rows.iter().enumerate() {
+                self.bytes += json_cost(&row.text) + file.path.len() + 112;
+                if self.bytes <= limit {
+                    continue;
+                }
+                file.rows.truncate(i);
+                file.count = file.rows.iter().filter(|r| r.byte_offset.is_some()).count();
                 self.stop = true;
+                break;
+            }
+            if file.count > 0 {
+                self.hits += file.count;
+                self.files.push(file);
             }
         }
         if self.stop {
+            self.partial = Some("result limit reached; narrow the search");
+            WalkState::Quit
+        } else if stop_after > 0 && self.hits >= stop_after {
+            self.partial = Some("locate stopped early");
+            self.stop = true;
             WalkState::Quit
         } else {
             WalkState::Continue
@@ -236,7 +267,8 @@ fn search(base: &Path, query: Query) -> Result<Value, &'static str> {
         early
     };
     let patterns = query.filters.as_deref().unwrap_or_default();
-    let filters = Filters::new(patterns)?;
+    let mut filters = Filters::new(patterns)?;
+    let roots = std::mem::take(&mut filters.roots);
     let scanner = if glob {
         None
     } else {
@@ -257,7 +289,13 @@ fn search(base: &Path, query: Query) -> Result<Value, &'static str> {
         .ignore(scope == "project")
         .git_exclude(scope == "project")
         .parents(scope == "project")
-        .filter_entry(|e| !reserved(e.file_name()))
+        .filter_entry(move |e| {
+            !reserved(e.file_name())
+                && (roots.is_empty()
+                    || e.depth() != 1
+                    || !e.file_type().is_some_and(|t| t.is_dir())
+                    || roots.iter().any(|name| name == e.file_name()))
+        })
         .threads(if early > 0 { 1 } else { threads });
     if scope == "project" {
         walk.add_custom_ignore_filename(".rgignore");
