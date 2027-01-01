@@ -1,8 +1,10 @@
-import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
+import { hash } from 'node:crypto'
+import { defineTool, ToolArgsError, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-fs'
 import type { ToolEnv } from './contracts.ts'
 
 const file = { file_path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } } as const
-const windowArgs = { byteOffset: { type: 'integer' }, byteLimit: { type: 'integer' } } as const
+const windowArgs = { byteOffset: { type: 'integer' }, byteLimit: { type: 'integer' }, version:{type:'string',description:'Echo the version on byte continuation.'} } as const
 const fields = { ...file, ...windowArgs, full: { type: 'boolean', description: 'Show unchanged text again.' }, ref: { type: 'string' }, files: {
   type: 'array', items: { type: 'object', additionalProperties: false, properties: file },
 } } as const
@@ -14,11 +16,11 @@ const schema = { type: 'object', additionalProperties: false, properties: {
   files: {type:'array', required:true, items: {type:'object', additionalProperties:false, properties: {
     path: {type:'string',required:true}, lines: {type:'array',items:line,required:true},
     error: {type:'string'}, totalLines: {type:'integer'}, nextOffset: {type:'integer'},
-    byteOffset: {type:'integer'}, nextByte: {type:'integer'}, clipped: {type:'boolean'},
+    byteOffset: {type:'integer'}, nextByte: {type:'integer'}, version:{type:'string'}, clipped: {type:'boolean'},
   }}},
 } } as const
 type Request = { file_path?: string; offset?: number; limit?: number }
-type Part = { path: string; lines: {number:number; text:string}[]; totalLines?:number; error?:string; nextOffset?:number; nextByte?:number; byteOffset?:number; clipped?:boolean }
+type Part = { path: string; lines: {number:number; text:string}[]; totalLines?:number; error?:string; nextOffset?:number; nextByte?:number; byteOffset?:number; version?:string; clipped?:boolean }
 
 function invalid(message: string): never { throw new ToolArgsError([message]) }
 
@@ -46,6 +48,41 @@ function snapshot(text: string, path: string, offset: number, limit: number) {
   return { path, totalLines: lines.length, lines: lines.slice(offset - 1, offset - 1 + limit).map((text,i) => ({ number: offset + i, text })) }
 }
 
+const marker = /\.\.\. \(line truncated to \d+ chars\)$/
+
+// 只在原生读取已经批准、且请求的是同一真实路径时使用流。不能在截断说明上继续切片。
+async function longLine(env:ToolEnv, exec:ToolRunContext, part:Part, expected?:string) {
+  const fs = env.ctx.get('fs')
+  if (!fs || !exec.agent || exec.host || env.ctx.get('agentPresets')?.serviceFor(exec.agent,'fs')) invalid('No equivalent file provider for this byte range')
+  const {signal} = exec
+  const target = await fs.resolve(part.path,{signal})
+  const info = await fs.stat(target,signal)
+  if (!info || info.type !== 'file' || fs.processPath(target) !== part.path) invalid('File changed; read again')
+  const version = hash('sha256',JSON.stringify([target.targetKey,info.version]))
+  if (expected && version !== expected) invalid('File changed; read again')
+  const row = part.lines[0]
+  let index = 1, text = ''
+  for await (const chunk of await fs.streamText(target,signal)) {
+    signal.throwIfAborted()
+    let start = 0
+    while (index < row.number) {
+      const lf = chunk.indexOf('\n',start)
+      if (lf < 0) break
+      start = lf+1
+      index++
+    }
+    if (index !== row.number) continue
+    const end = chunk.indexOf('\n',start)
+    text += chunk.slice(start,end < 0 ? undefined : end)
+    if (text.length > 8*1024*1024) invalid('Line exceeds 8 Mi characters')
+    if (end >= 0) break
+  }
+  if (!text.startsWith(row.text.replace(marker,'')) || (await fs.stat(target,signal))?.version !== info.version || !env.allowed('read',exec)) invalid('File changed; read again')
+  row.text = text.replace(/\r$/,'')
+  part.version = version
+  delete part.clipped
+}
+
 function cut(text: string, start: number, size: number) {
   const data = Buffer.from(text)
   if (start > data.length || (data[start] & 192) === 128) invalid('byteOffset must be a UTF-8 character boundary within the line')
@@ -64,7 +101,7 @@ export function readTool(env: ToolEnv) {
         `${f.path}${f.totalLines === undefined ? '' : ` (${f.totalLines} lines)`}`,
         ...f.lines.map(l => `${l.number}|${l.text}`),
         f.error && `Error: ${f.error}`, f.clipped && 'Incomplete: source clipped by host',
-        f.nextByte !== undefined && `Next byteOffset: ${f.nextByte} on line ${f.lines.at(-1)?.number}`,
+        f.nextByte !== undefined && `Next byteOffset: ${f.nextByte} on line ${f.lines.at(-1)?.number}${f.version ? ` version: ${f.version}` : ''}`,
         f.nextOffset && `Next offset: ${f.nextOffset}`,
       ].filter(Boolean).join('\n')).join('\n')}],
       presentationMeta: (_, value) => ({files:value.files.map(f => ({path:f.path, line:f.lines[0]?.number ?? 1})),complete:value.complete}),
@@ -74,12 +111,13 @@ export function readTool(env: ToolEnv) {
       if (Object.keys(args).some(k => !Object.hasOwn(fields,k))) invalid('Unknown read field')
       if ([args.files,args.file_path,args.ref].filter(x => x !== undefined).length !== 1) invalid('Use exactly one of files, file_path, ref')
       const bytes = args.byteOffset !== undefined || args.byteLimit !== undefined
+      if (args.version !== undefined && (!bytes || args.ref || !/^[a-f0-9]{64}$/.test(args.version))) invalid('Invalid byte continuation version')
       if (args.files && (args.offset !== undefined || args.limit !== undefined || bytes)) invalid('Put ranges inside files')
       const byteOffset = args.byteOffset ?? 0
       const byteLimit = args.byteLimit ?? 2048
       if (bytes && (byteOffset < 0 || !Number.isSafeInteger(byteOffset) || byteLimit < 1 || byteLimit > 65536 || (args.limit ?? 1) !== 1)) invalid('Use byte windows for one line only')
       const ranges = merge(args.files ?? [{ file_path: args.file_path ?? args.ref, offset:args.offset, limit:bytes ? 1 : args.limit }])
-      const saved = args.ref === undefined ? undefined : env.load(exec,args.ref)
+      const saved = args.ref === undefined ? undefined : await env.load(exec,args.ref)
       if (args.ref !== undefined && saved === undefined) invalid('Result expired or unavailable for this session')
       const files: Part[] = []
       let remaining = Math.min(env.options.budget,env.options.readLimit)
@@ -95,7 +133,8 @@ export function readTool(env: ToolEnv) {
             const part: Part = {path:raw.path,totalLines:raw.totalLines,lines:raw.lines.map(l => ({...l}))}
             const end = part.lines.at(-1)?.number ?? offset - 1
             if (end < raw.totalLines!) part.nextOffset = end + 1
-            if (part.lines.some(l => /\.\.\. \(line truncated to \d+ chars\)$/.test(l.text))) part.clipped = true
+            if (saved === undefined && part.lines.some(l => marker.test(l.text))) part.clipped = true
+            if (bytes && saved === undefined && (part.clipped || args.version)) await longLine(env,exec,part,args.version)
             return part
           } catch (error) {
             return {path:file_path, lines:[], error:(error instanceof Error ? error.message : String(error)).slice(0,512)}

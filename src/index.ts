@@ -8,6 +8,7 @@ import { readTool } from './read.ts'
 import { globTool, grepTool } from './search.ts'
 import { shellTool } from './shell.ts'
 import { resolveNiubash } from './niubash.ts'
+import { engineSelection } from './engine.ts'
 import { installPolicy, policyStatus } from './policy.ts'
 import { installReports } from './report.ts'
 
@@ -44,21 +45,21 @@ export async function apply(ctx: Context, config: Live) {
   })
   installPolicy(ctx,resolve)
   installReports(ctx,agent=>({preset:preset(agent) ?? '', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
-  const windows = process.platform === 'win32'
-  let niu:string | undefined
-  function configureShell() {
-    const choice = config.defaults.get().shell ?? 'auto'
-    const wantsNiu = choice === 'niubash' || (choice === 'auto' && windows)
-    if (wantsNiu && niu) factories.bash = env => shellTool(env,niu)
-    else if (!windows && !wantsNiu) factories.bash = env => shellTool(env)
+  const select = engineSelection(process.platform === 'win32',resolveNiubash,engine=>{
+    if (ctx.fiber.signal.aborted) return
+    if (engine) factories.bash = env => shellTool(env,engine === 'system' ? undefined : engine)
     else delete factories.bash
     binding.refresh()
+  })
+  function configure() {
+    const pending = select(config.defaults.get().shell ?? 'auto')
+    binding.refresh()
+    return pending
   }
-  ctx.on('settings/document-updated', ns=>{ if (ns === name) configureShell() })
+  ctx.on('settings/document-updated', ns=>{ if (ns === name) void configure() })
   ctx.on('agent-preset/selected',binding.refresh)
-  ctx.on('internal/update',(next:Live)=>{config=next; configureShell()})
-  if (windows || config.defaults.get().shell === 'niubash') niu = await resolveNiubash()
-  if (!ctx.fiber.signal.aborted) configureShell()
+  ctx.on('internal/update',(next:Live)=>{config=next; return configure()})
+  await configure()
 }
 
 export default { name, inject, Config, apply }
