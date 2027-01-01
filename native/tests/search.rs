@@ -168,6 +168,38 @@ fn dense_results_preserve_the_prefix_and_report_incompleteness() {
 }
 
 #[test]
+fn json_budget_preserves_rows_even_when_escaping_expands_them() {
+    let d = repo();
+    let line = format!("hit{}\n", "\u{1}".repeat(500));
+    fs::write(d.path().join("escaped"), line.repeat(30_000)).unwrap();
+    let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"hit"}));
+    assert_eq!(out["complete"], false);
+    let rows = out["groups"][0]["rows"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    assert_eq!(out["atLeast"], rows.len());
+    assert_eq!(rows[0]["line"], 1);
+}
+
+#[test]
+fn scoped_patterns_prune_only_unrelated_subtrees() {
+    let d = repo();
+    let other = d.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join(".ignore"), "[z-a]\n").unwrap();
+    fs::write(other.join("file.ts"), "find").unwrap();
+    let mut q = json!({"v":1,"tool":"glob","filters":["src/**","build/**"]});
+    let out = run(d.path(), q.clone());
+    assert_eq!(out["complete"], true);
+    assert_eq!(out["paths"], json!(["src/中 文.ts"]));
+    fs::write(other.join(".ignore"), "").unwrap();
+    for filters in [json!(["src/**", "file.ts"]), json!(["**/file.ts"])] {
+        q["filters"] = filters;
+        let out = run(d.path(), q.clone());
+        assert_eq!(out["paths"][0], "other/file.ts");
+    }
+}
+
+#[test]
 fn one_process_answers_separate_requests_without_cross_talk() {
     let d = repo();
     let mut child = Command::new(env!("CARGO_BIN_EXE_dd-search"))

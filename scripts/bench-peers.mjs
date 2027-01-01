@@ -66,7 +66,10 @@ try {
   Object.assign(process.env,{HOME:home,USERPROFILE:home,DSH_HOME:home})
   const ops=await fetchOps()
   const t={after:fn=>cleanup.push(fn)}
-  const dd=await fixture(t)
+  // macOS 的系统临时目录可能经过 /var 链接；双方使用同一条物理路径。
+  const workspace=join(home,'workspace')
+  await mkdir(workspace)
+  const dd=await fixture(t,'native',workspace)
   const official=await fixture(t,'native',dd.dir)
   for(const {ctx,preset} of [dd,official]) {
     await ctx.plugin(LocalSubprocessRuntime).await()
