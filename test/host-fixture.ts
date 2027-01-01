@@ -13,17 +13,17 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 
-export async function fixture(t, mode = 'native') {
+export async function fixture(t, mode = 'native', sharedDir?: string) {
   const ctx = new Context()
   ctx.logger.level = 0
-  const dir = await mkdtemp(join(tmpdir(), 'dd-test-'))
+  const dir = sharedDir ?? await mkdtemp(join(tmpdir(), 'dd-test-'))
   const file = join(dir,'中文 sample.txt')
   t.after(async () => {
     try { await ctx.fiber.dispose() } finally {
-      if (dir.startsWith(join(tmpdir(),'dd-test-'))) await rm(dir,{recursive:true,force:true})
+      if (!sharedDir && dir.startsWith(join(tmpdir(),'dd-test-'))) await rm(dir,{recursive:true,force:true})
     }
   })
-  await writeFile(file,'first\r\n第二行\n')
+  if (!sharedDir) await writeFile(file,'first\r\n第二行\n')
   ctx.provide('sessionProjections', {async register() {return {stateOf:()=>({sections:[],complete:false,needsRebuild:false}),dispose(){}}}})
   ctx.provide('workingDirectory',{get:()=>dir, ensure:async()=>dir})
   await ctx.plugin(Prompt,{})

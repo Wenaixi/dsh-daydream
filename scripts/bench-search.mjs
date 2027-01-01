@@ -25,8 +25,10 @@ try {
   const exe=process.platform==='win32'?'dd-search.exe':'dd-search'
   const executable=join(dir,exe)
   const plugin=(await import(pathToFileURL(join(dir,'index.js')).href)).default
-  const host=await fixture({after:fn=>cleanup.push(fn)})
-  const {ctx,preset,call,names}=host
+  const t={after:fn=>cleanup.push(fn)}
+  const host=await fixture(t)
+  const baseline=await fixture(t,'native',host.dir)
+  const {ctx,call,names}=host
   const launched=[]
   class Observed extends LocalSubprocessRuntime {
     spawn(spec) {
@@ -34,8 +36,12 @@ try {
       return super.spawn(spec)
     }
   }
-  await ctx.plugin(Observed).await()
-  await preset.ctx.plugin(search,{sampleOverCapGlobResults:false}).await()
+  for(const item of [host,baseline]) {
+    await item.ctx.plugin(Observed).await()
+    await item.preset.ctx.plugin(search,{sampleOverCapGlobResults:false}).await()
+  }
+  const rg=mountTools(baseline.ctx,()=>options({}),{glob:globTool,grep:grepTool})
+  cleanup.push(()=>rg.dispose())
   const root=join(host.dir,'corpus')
   await mkdir(root)
   await mkdir(join(root,'.git'))
@@ -54,33 +60,42 @@ try {
   await mkdir(join(root,'out'))
   await writeFile(join(root,'out/file0.ts'),'needle')
   expected.sort()
-  const table=['|工具|后端|热中位 ms|P95 ms|命中|','|---|---|---:|---:|---:|']
+  const table=['|工具|后端|首查 ms|热中位 ms|热 P95 ms|命中|','|---|---|---:|---:|---:|---:|']
   const native=()=>ctx.plugin(plugin,{defaults:{},modes:{}}).await()
   for(const [name,args] of [['dd_glob',{pattern:'file0.ts'}],['dd_grep',{pattern:'needle',context:0}]]) {
-    const times=[[],[]]
-    for(let i=0;i<=30;i++) {
-      for(const side of (i%2?[0,1]:[1,0])) {
-        const binding=side ? await native() : mountTools(ctx,()=>options({}),{glob:globTool,grep:grepTool})
-        try {
+    const binding=await native()
+    const times=[[],[]],first=[]
+    try {
+      for(let i=0;i<=30;i++) {
+        for(const side of (i%2?[0,1]:[1,0])) {
+          const run=side?call:baseline.call
           const begin=performance.now()
-          const result=await call(name,{path:'corpus',...args})
+          const result=await run(name,{path:'corpus',...args})
           const elapsed=performance.now()-begin
           assert.equal(result.isError,false,JSON.stringify(result.error))
-          assert.equal(launched.length,1)
-          const actual=launched.pop()
-          if(side) assert.equal(actual,executable)
-          else assert.match(basename(actual),/^rg(\.exe)?$/)
+          if(side) assert.deepEqual(launched.splice(0),i?[]:[executable])
+          else {
+            assert.equal(launched.length,1)
+            assert.match(basename(launched.pop()),/^rg(\.exe)?$/)
+          }
           assert.equal(result.value.complete,true)
           assert.equal(result.value.total,32)
           if(name==='dd_glob') assert.deepEqual(result.value.paths,expected)
           else assert.deepEqual(result.value.matches.map(r=>[r.path,r.line,r.text,r.byteOffset]).sort(),expected.map(p=>[p,65,'const needle = 42;',6]).sort())
           if(i) times[side].push(elapsed)
-        } finally {await binding.dispose()}
+          else first[side]=elapsed
+        }
       }
-    }
+      if(name==='dd_grep') {
+        await writeFile(join(host.dir,expected[0]),'已更新 needle\n')
+        const changed=await call(name,{path:'corpus',...args})
+        assert.equal(changed.value.matches.find(r=>r.path===expected[0]).text,'已更新 needle')
+        assert.deepEqual(launched,[])
+      }
+    } finally {await binding.dispose()}
     for(const [side,values] of times.entries()) {
       values.sort((a,b)=>a-b)
-      table.push(`|${name}|${side?'Rust':'rg'}|${((values[14]+values[15])/2).toFixed(2)}|${values[28].toFixed(2)}|32|`)
+      table.push(`|${name}|${side?'Rust':'rg'}|${first[side].toFixed(2)}|${((values[14]+values[15])/2).toFixed(2)}|${values[28].toFixed(2)}|32|`)
     }
   }
   // 只改解包的测试副本；校验失败必须在启动前保留旧搜索。
