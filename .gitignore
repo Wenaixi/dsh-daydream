@@ -7,3 +7,4 @@ runtime/
 *.log
 *.tgz
 .env*
+native/target/
