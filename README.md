@@ -36,4 +36,4 @@ DSH 0.4 的开发工具增强插件，当前为 `0.1.0-alpha.2`。沿用原会�
 
 搜索范围是当前工作目录或其子树。二进制内容不展示；UTF-16 带 BOM 的文本转为 UTF-8 后计算位置。定位可以提前返回。内容扫描遇到大于 16 MiB 的文件、单文件输出超过 32,768 行或部分路径不可读时明确标记不完整。
 
-更多：[验收记录与限制](docs/verification.md) · [同范围基准](docs/benchmark.md) · [设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。
+更多：[搜索设计、限制与 CI 对照](docs/search.md) · [旧版验收](docs/verification.md) · [设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。
