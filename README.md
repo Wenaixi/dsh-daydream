@@ -1,10 +1,12 @@
 # dsh-daydream · 白日梦
 
-DSH 0.4 的开发工具增强插件，当前为本地验证版 `0.1.0-alpha.1`。沿用原会话模式，不创建预设或常驻按钮。插件页设置工具优先级与模式例外；在 Web 输入 `/dd` 打开当前会话的概览、效率、任务和验收页。
+DSH 0.4 的开发工具增强插件，当前为 `0.1.0-alpha.2`。沿用原会话模式，不创建预设或常驻按钮。插件页设置工具优先级与模式例外；在 Web 输入 `/dd` 打开当前会话的概览、效率、任务和验收页。
 
 ## 本地试用
 
-只在独立测试 profile 中加载与操作系统和处理器匹配的本地包。当前 Windows x64 归档包含 Niubash 1.5.8，**只供本机验证，不得上传、发布或再分发**。未完成第三方组件配套源码的发布核对。宿主提供 DSH/React 运行依赖；离线指引擎已随包准备，并非脱离 DSH 独立运行。
+从 [Search 工作流](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml) 的成功运行下载对应系统与处理器的 `daydream-系统-架构` 产物，解开外层 ZIP，把里面的 `.tgz` 交给 DSH，不要自行替换其中的二进制。每包只含一个平台的 Rust 搜索引擎，宿主提供 DSH/React 运行依赖。加载后从 `/dd` 概览确认引擎；工具是否实际接管看插件页的会话状态。
+
+**终端与搜索独立。** CI 不上传或捆绑旧版 Windows x64 本地包中的 Niubash 归档，该归档只供本机验证。没有 Niubash 时 Windows 保留原生终端；这不影响 `dd_glob` 和 `dd_grep`。Linux/macOS 默认沿用系统 Bash。
 
 在已备好官方 Web profile 的临时 `DSH_HOME` 下，使用 DSH 的本地包安装入口选取构建的 `.tgz`。本仓的自动化验证在临时目录直接解包，挂载官方运行时依赖，不使用现有用户配置。没有预装测试环境时，优先按下面的开发验证步骤测试。禁用或移除插件即可撤销接管；已执行命令、宿主记录和已生成的对话摘要不会被撤销。
 
@@ -28,17 +30,10 @@ DSH 0.4 的开发工具增强插件，当前为本地验证版 `0.1.0-alpha.1`�
 
 ## 开发验证
 
-在 Node 26.14 和 npm 11 下验证。只在新建的临时环境运行宿主，禁止使用真实凭据。开发命令在仓库根执行：
+本项目只在 GitHub 托管 CI 编译、测试和装配。推送后查看 [Actions](https://github.com/Wenaixi/dsh-daydream/actions)，或在仓库页面手动触发 Search。本机不运行 Cargo、编译器、npm 构建、测试或模拟 CI。Rust 依赖由远端生成的锁文件固定；CI 先检查源码与原生行为，再用同一组测试分别验证宿主 ripgrep 和 Rust。最终解包反查实际进程路径，并以损坏副本验证启动前回退。
 
-```powershell
-npm ci --ignore-scripts
-npm run build
-# 在 DSH 进程提供的安装目录布局下，指向含 node_modules 的安装前缀
-$env:DD_TEST_DSH_RUNTIME = (Resolve-Path "$env:DSH_INSTALL_DIR/../../..").Path
-npm run verify
-python -B scripts/verify-web.py
-```
+同一代理、会话和工作目录的连续查询复用搜索进程，空闲 15 秒回收。每个插件实例最多保留 4 个，忙碌或满员时改用独立的单次进程。每次查询重新扫描，最多 4 个扫描线程，不建立索引，不执行项目脚本。引擎校验失败在启动前改用宿主搜索，已启动的查询不会在错误、超时、撤权后重跑。
 
-源码不包含二进制；需要真机验证时先按[离线引擎说明](docs/niubash.md)准备本机平台的官方归档。未设置运行时前缀时，部分集成测试会跳过。网页脚本需要 Windows、Python Playwright、Chrome、官方 DSH 安装目录及可用的本地子进程组件。`npm run build` 负责类型检查和双端打包；`npm test` 使用最近的构建产物，修改后应运行 `npm run verify`。
+搜索范围是当前工作目录或其子树。二进制内容不展示；UTF-16 带 BOM 的文本转为 UTF-8 后计算位置。定位可以提前返回。内容扫描遇到大于 16 MiB 的文件、单文件输出超过 32,768 行或部分路径不可读时明确标记不完整。
 
 更多：[验收记录与限制](docs/verification.md) · [同范围基准](docs/benchmark.md) · [设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。

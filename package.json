@@ -1,7 +1,7 @@
 {
   "name": "dsh-daydream",
   "private": true,
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "白日梦 · DSH 编程工具、研判与会话检查器",
   "type": "module",
   "main": "./lib/index.js",

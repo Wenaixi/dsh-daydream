@@ -39,7 +39,8 @@ def verify(page, profile):
     panel = page.get_by_role('dialog', name='会话检查器')
     panel.get_by_text('分支事件').wait_for()
     assert not editor.inner_text().strip() and not frames
-    assert paths.count('/api/daydream/inspect') == 1 and panel.locator('dd').nth(2).inner_text() == '0'
+    assert paths.count('/api/daydream/inspect') == 1
+    assert panel.get_by_text('步骤', exact=True).locator('xpath=following-sibling::dd[1]').inner_text() == '0'
     for tab, text in [('效率', '直接调用'), ('验收', '暂无待办证据'), ('任务', '当前会话没有任务')]:
         panel.get_by_role('button', name=tab).click()
         panel.get_by_text(text, exact=True).wait_for()

@@ -33,6 +33,7 @@ function Report({ client, id, page }: { client: Client; id: string; page: number
     {data.truncated && <p>{t('仅统计最近的事件：', 'Recent events only: ')}{data.events}</p>}
     {page === 0 && <>
       <dl><dt>{t('会话模式', 'Session preset')}</dt><dd>{typeof data.state.preset === 'string' ? data.state.preset : unknown}</dd>
+        <dt>{t('本机搜索引擎', 'Local search engine')}</dt><dd>{data.state.searchBackend === 'dd-search' ? 'dd-search · Rust' : data.state.searchBackend === 'ripgrep' ? 'ripgrep' : unknown}</dd>
         <dt>{t('分支事件', 'Branch events')}</dt><dd>{data.events}</dd>
         <dt>{t('步骤', 'Steps')}</dt><dd>{data.steps}</dd>
         <dt>{t('压缩次数', 'Compactions')}</dt><dd>{data.compactions}</dd></dl>
