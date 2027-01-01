@@ -34,6 +34,7 @@ function count(value: unknown): value is number {
 }
 function pathOf(path:unknown, root:string) {
   check(typeof path === 'string' && !!path && !path.includes('\0') && !isAbsolute(path))
+  if (process.platform === 'win32') check(!/[\\:]/.test(path))
   check(root === '.' || path === root || path.startsWith(root+'/'))
   check(!path.split('/').some(p=> !p || p === '.' || p === '..' || GLOB_VCS_EXCLUDES.includes(p.toLowerCase())))
   return path
@@ -99,6 +100,13 @@ export async function runSearch(env:ToolEnv, exec:ToolRunContext, binary:string,
   const data = JSON.stringify({v:1,...query})
   if (Buffer.byteLength(data)>96*1024) throw Error('请缩小查询参数')
   exec.signal.throwIfAborted()
+  const pending = env.searchWorkers?.query(exec,cwd,data)
+  if (pending) {
+    const text = await pending
+    exec.signal.throwIfAborted()
+    if (!env.allowed(query.tool,exec)) throw Error('搜索权限已撤销')
+    return decodeSearch(text,query)
+  }
   const child = env.ctx.subprocess.spawn({cwd,argv:[binary],signal:exec.signal,graceMs:SEARCH_GRACE_MS,
     stdio:{stdin:{data},stdout:{maxBytes:16*1024*1024},stderr:{maxBytes:4096}}})
   const status = await child.done

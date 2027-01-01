@@ -7,6 +7,7 @@ import { choices, modeKeys, options, ranges, type Preferences } from './options.
 import { readTool } from './read.ts'
 import { globTool, grepTool } from './search.ts'
 import { bundledSearch } from './native-search.ts'
+import { SearchWorkers } from './search-worker.ts'
 import { shellTool } from './shell.ts'
 import { resolveNiubash } from './niubash.ts'
 import { engineSelection } from './engine.ts'
@@ -37,8 +38,14 @@ export async function apply(ctx: Context, config: Live) {
   })
   if (ctx.fiber.signal.aborted) return
   ctx.inject(['fs','subprocess','workingDirectory'], scope => {
-    factories.glob = env => globTool({...env,ctx:scope,searchBinary})
-    factories.grep = env => grepTool({...env,ctx:scope,searchBinary})
+    const searchWorkers = searchBinary ? new SearchWorkers(scope.subprocess,searchBinary) : undefined
+    if (searchWorkers) {
+      scope.effect(()=>()=>searchWorkers.dispose())
+      scope.on('agent/disposed',({agent})=>searchWorkers.release(agent))
+    }
+    const backend = {ctx:scope,searchBinary,searchWorkers}
+    factories.glob = env => globTool({...env,...backend})
+    factories.grep = env => grepTool({...env,...backend})
     binding.refresh()
     scope.effect(()=>()=>{
       delete factories.glob
