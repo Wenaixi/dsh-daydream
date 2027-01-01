@@ -31,6 +31,18 @@
 1. **原生进程**：[OPS 0.5.14](https://github.com/T-Auto/dsh-ops/releases/tag/v0.5.14) 的 `--serve` 与 `dd-search` 都通过标准输入输出连续交换 JSON，按路径查找、完整计数、不取上下文。仅在托管机器核对官方归档摘要并解出对应平台进程，不运行安装脚本，不打入交付包。
 2. **工具入口**：[Flash 两个预设](https://github.com/LarryE135/dsh-flash-presets/blob/13e419bf62f0d5ee558f2e2c702725f8cbcbb4a6/cordis.patch.yml#L83-L86) 均选用 `@deepseek-ai/dsh-tool-fs-search` 并关闭超限采样。这里在同版 DSH 测试环境直接调用这个配置的官方工具及 Daydream，文件查找均请求修改时间排序。未安装完整 Flash 预设，也未计入 `run_code` 或模型往返。
 
+### 可复查的测量快照
+
+[2123cbb 的三平台运行](https://github.com/Wenaixi/dsh-daydream/actions/runs/53180186532)，每格为 30 次连续查询中位数，单位毫秒，**基线 → Daydream**。前两列是原生进程，后两列是工具调用，不能横向相除。
+
+| 托管平台 | OPS 对照 glob | OPS 对照 grep | Flash 配置对照 glob | Flash 配置对照 grep |
+|---|---:|---:|---:|---:|
+| Windows x64 | 92.97 → 6.61 | 696.86 → 27.88 | 101.18 → 7.25 | 126.32 → 29.91 |
+| Linux x64 | 3.81 → 1.28 | 33.33 → 4.33 | 66.89 → 3.04 | 71.63 → 6.16 |
+| macOS ARM64 | 7.62 → 5.96 | 144.80 → 17.61 | 10.11 → 7.16 | 23.57 → 18.21 |
+
+并非所有首查都受益。同一轮的包内回退对照中，Windows 文件查找首次调用 ripgrep 为 99.26 ms，Rust 为 114.12 ms。不同引擎的路径策略、元数据收集及输出字段不同，不应把总时差全部归给匹配算法。
+
 ## 可迁移的验收经验：区分进程复用与结果缓存
 
 - 症状表现：连续查询和首次一样慢；或查询很快，但修改文件后仍显示旧行。
