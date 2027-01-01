@@ -1,0 +1,42 @@
+{
+  "name": "dsh-daydream",
+  "version": "0.1.0-alpha.1",
+  "description": "白日梦 · DSH 编程工具、研判与会话检查器",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml", "runtime", "README.md"],
+  "engines": { "node": "^24.22.3 || >=26.13.1", "dsh": ">=0.4.0-rc.1 <=0.4.99" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "verify": "npm run build && npm test"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.3.0",
+    "@deepseek-ai/dsh-tools": ">=0.4.0-rc.1 <=0.4.99",
+    "@deepseek-ai/schemastery": "^3.21.0",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-ptc": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-fs-search": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-agent-preset-registry": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-settings": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "3.21.0",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "typescript": "5.9.3"
+  }
+}

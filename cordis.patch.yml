@@ -1,0 +1,6 @@
+- insert:
+    - id: dsh-daydream
+      name: dsh-daydream
+      config:
+        defaults: {}
+        modes: {}
