@@ -6,6 +6,7 @@ export interface ToolEnv {
   ctx: Context
   original: ToolDefinition
   options: Options
+  searchBinary?: string
   allowed(capability: Capability, exec: ToolRunContext): boolean
   preview?(path: string, line: number, exec: ToolRunContext): Promise<boolean>
   invoke(args: unknown, exec: ToolRunContext, direct?: {path:string;command:string}): Promise<unknown>

@@ -6,6 +6,7 @@ import { mountTools } from './admission.ts'
 import { choices, modeKeys, options, ranges, type Preferences } from './options.ts'
 import { readTool } from './read.ts'
 import { globTool, grepTool } from './search.ts'
+import { bundledSearch } from './native-search.ts'
 import { shellTool } from './shell.ts'
 import { resolveNiubash } from './niubash.ts'
 import { engineSelection } from './engine.ts'
@@ -30,9 +31,14 @@ export async function apply(ctx: Context, config: Live) {
   const resolve = (agent:Agent) => options({defaults:config.defaults.get(),modes:config.modes.get()},preset(agent))
   const factories = {read: readTool} as Parameters<typeof mountTools>[2]
   const binding = mountTools(ctx,resolve,factories)
+  const searchBinary = await bundledSearch().catch(error=>{
+    ctx.logger.warn('白日梦使用宿主搜索：%s',error.message)
+    return undefined
+  })
+  if (ctx.fiber.signal.aborted) return
   ctx.inject(['fs','subprocess','workingDirectory'], scope => {
-    factories.glob = env => globTool({...env,ctx:scope})
-    factories.grep = env => grepTool({...env,ctx:scope})
+    factories.glob = env => globTool({...env,ctx:scope,searchBinary})
+    factories.grep = env => grepTool({...env,ctx:scope,searchBinary})
     binding.refresh()
     scope.effect(()=>()=>{
       delete factories.glob
@@ -44,7 +50,7 @@ export async function apply(ctx: Context, config: Live) {
     scope.effect(()=>scope.settings.configure({auto:false},ctx.fiber))
   })
   installPolicy(ctx,resolve)
-  installReports(ctx,agent=>({preset:preset(agent) ?? '', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
+  installReports(ctx,agent=>({preset:preset(agent) ?? '', searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
   const select = engineSelection(process.platform === 'win32',resolveNiubash,engine=>{
     if (ctx.fiber.signal.aborted) return
     if (engine) factories.bash = env => shellTool(env,engine === 'system' ? undefined : engine)

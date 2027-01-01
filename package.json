@@ -14,6 +14,8 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/dd-search",
+    "lib/dd-search.exe",
     "cordis.patch.yml",
     "runtime",
     "README.md"

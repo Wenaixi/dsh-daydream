@@ -99,3 +99,50 @@ fn invalid_input_is_not_a_successful_empty_result() {
         assert!(run(d.path(), q)["error"].is_string());
     }
 }
+
+#[test]
+fn explicit_root_and_single_level_browse_stay_scoped() {
+    let d = repo();
+    let top = run(d.path(), json!({"v":1,"tool":"glob"}));
+    assert_eq!(top["paths"], json!([".dot.ts", ".gitignore"]));
+    let sub = run(d.path(), json!({"v":1,"tool":"glob","root":"build"}));
+    assert_eq!(sub["paths"], json!(["build/out.ts"]));
+}
+
+#[test]
+fn byte_windows_and_binary_detection_use_real_file_bytes() {
+    let d = repo();
+    fs::write(d.path().join("bin"), b"needle\0").unwrap();
+    fs::write(d.path().join("long"), "字".repeat(4000) + "needle").unwrap();
+    let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"needle"}));
+    assert_eq!(out["total"], 1);
+    let hit = &out["groups"][0]["rows"][0];
+    assert_eq!(hit["byteOffset"], 12000);
+    assert!(hit["text"].as_str().unwrap().ends_with("needle"));
+    assert!(hit["windowStart"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn skipped_file_becomes_partial_not_zero_hits() {
+    let d = repo();
+    fs::File::create(d.path().join("large"))
+        .unwrap()
+        .set_len(17 << 20)
+        .unwrap();
+    let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"absent"}));
+    assert_eq!(out["complete"], false);
+    assert_eq!(out["atLeast"], 0);
+    assert!(out["reason"].is_string());
+    assert!(out.get("total").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_not_traversed_or_accepted_as_roots() {
+    let d = repo();
+    std::os::unix::fs::symlink("src", d.path().join("alias")).unwrap();
+    let out = run(d.path(), json!({"v":1,"tool":"grep","pattern":"Find"}));
+    assert_eq!(out["total"], 1);
+    let out = run(d.path(), json!({"v":1,"tool":"glob","root":"alias"}));
+    assert!(out["error"].is_string());
+}

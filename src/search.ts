@@ -8,6 +8,7 @@ import {
 } from '@deepseek-ai/dsh-tool-fs-search'
 import { readRipgrepLines } from '@deepseek-ai/dsh-util-ripgrep'
 import type { ToolEnv } from './contracts.ts'
+import { runSearch } from './native-search.ts'
 
 const string = { type: 'string' } as const
 const integer = { type: 'integer' } as const
@@ -36,8 +37,8 @@ const schema = {
   },
 } as const
 
-type Match = { path: string, line: number, text: string, context?: boolean, byteOffset?: number, windowStart?: number, truncated?: boolean }
-type Result = {
+export type Match = { path: string, line: number, text: string, context?: boolean, byteOffset?: number, windowStart?: number, truncated?: boolean }
+export type Result = {
   scope: string, complete: boolean, total?: number, atLeast?: number, reason?: string, cursor?: string, view?: string,
   paths?: string[], counts?: { path: string, count: number }[], matches?: Match[],
 }
@@ -121,8 +122,9 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
     return page(env, exec, JSON.parse(text), limit)
   }
   const scope = q.scope ?? options.scope, view = glob ? 'files' : q.view ?? 'content'
-  const context = q.context ?? options.context
-  if (context < 0 || context > 10) invalid('context 应为 0–10')
+  const requested = q.context ?? options.context
+  if (requested < 0 || requested > 10) invalid('context 应为 0–10')
+  const context = view === 'content' && env.allowed('read',exec) ? requested : 0
   const raw = glob ? q.pattern : q.include
   const filters = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw]
   if (raw !== undefined && (!filters.length || filters.length > 16)) invalid('请提供 1–16 个文件模式')
@@ -130,24 +132,10 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
     check(filter, 512)
     if (/\{[^}]*\{|\.\.[^}]*\}|\}\S*\{|[!?*+@]\(/.test(filter)) invalid('请拆开复杂的文件模式')
   }
-  const argv = ['--hidden', '--no-require-git', '--no-ignore-global', '--no-follow',
-    ...GLOB_VCS_EXCLUDES.flatMap(name => [`--iglob=!**/${name}`, `--iglob=!**/${name}/**`])]
-  if (scope === 'all') argv.push('--no-ignore')
-  if (glob) {
-    argv.push('--files', '--null')
-    if (!filters.length) argv.push('--max-depth=1')
-    if (q.sort === 'modified') argv.push('--sortr=modified')
-  } else {
+  if (!glob) {
     if (typeof q.pattern !== 'string') invalid('请提供 pattern')
     check(q.pattern, 4096)
-    argv.push('--json', '--line-number', q.caseSensitive === false ? '-i' : '-s')
-    if (q.literal) argv.push('-F')
-    if (view === 'content' && context && env.allowed('read', exec)) argv.push(`--context=${context}`)
-    argv.push('-e', q.pattern)
   }
-  // 正向 --glob 会覆盖忽略规则；文件名交给类型过滤，含路径的模式在输出端筛选。
-  const namesOnly = filters.every(f => !/[\\/]/.test(f))
-  if (namesOnly && filters.length) argv.push(...filters.map(f => `--type-add=ddsearch:${f}`), '--type=ddsearch')
   const cwd = await ctx.workingDirectory.ensure(exec.agent, exec.signal)
   if (!isAbsolute(cwd)) throw new Error('无法确认工作目录')
   check(q.path ?? '.', 4096)
@@ -158,6 +146,35 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
     const info = await ctx.fs.lstat(path, { cwd }, exec.signal)
     if (!info || info.type === 'symlink' || info.type === 'other') invalid('请选择普通文件或非链接目录')
   }
+  const locate = q.intent === 'locate' && !q.sort && view !== 'count'
+  const target = relative(cwd,root).split(sep).join('/') || '.'
+  if (isAbsolute(target) || target.split('/').includes('..')) invalid('搜索目录须在当前工作区内')
+  if (!env.allowed(tool,exec)) throw Error('搜索权限已撤销')
+  if (env.searchBinary) {
+    const result = await runSearch(env,exec,env.searchBinary,cwd,{
+      tool,root:target,filters,scope,view,sort:q.sort,context,stopAfter:locate?limit:0,
+      pattern: typeof q.pattern === 'string' && !glob ? q.pattern : undefined,
+      literal:q.literal,caseSensitive:q.caseSensitive,
+    })
+    if (view === 'content' && (result.total ?? 0) > limit && q.context === undefined) result.matches = result.matches?.filter(r=>!r.context)
+    return page(env,exec,result,limit)
+  }
+  const argv = ['--hidden', '--no-require-git', '--no-ignore-global', '--no-follow',
+    ...GLOB_VCS_EXCLUDES.flatMap(name => [`--iglob=!**/${name}`, `--iglob=!**/${name}/**`])]
+  if (scope === 'all') argv.push('--no-ignore')
+  if (glob) {
+    argv.push('--files', '--null')
+    if (!filters.length) argv.push('--max-depth=1')
+    if (q.sort === 'modified') argv.push('--sortr=modified')
+  } else {
+    argv.push('--json', '--line-number', q.caseSensitive === false ? '-i' : '-s')
+    if (q.literal) argv.push('-F')
+    if (context) argv.push(`--context=${context}`)
+    argv.push('-e', q.pattern as string)
+  }
+  // 正向 --glob 会覆盖忽略规则；文件名交给类型过滤，含路径的模式在输出端筛选。
+  const namesOnly = filters.every(f => !/[\\/]/.test(f))
+  if (namesOnly && filters.length) argv.push(...filters.map(f => `--type-add=ddsearch:${f}`), '--type=ddsearch')
   argv.push('--', root)
   const counts = new Map<string, number>(), matches: Match[] = []
   let problem = '', total = 0
@@ -182,7 +199,6 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
     if (view === 'content' || view === 'definitions') matches.push(windowed(path, data.line_number, data.lines.text ?? '（非 UTF-8 行）', adjacent ? undefined : data.submatches[0].start))
   }
   let stopped = false
-  const locate = q.intent === 'locate' && !q.sort && view !== 'count'
   const separator = glob ? '\0' : '\n'
   exec.signal.throwIfAborted()
   if (!env.allowed(tool, exec)) throw new Error('搜索权限已撤销')
