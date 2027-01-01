@@ -124,11 +124,16 @@ impl Scanner {
                 return Err("incomplete UTF-16 file");
             }
             let big = buf[0] == 0xfe;
-            let units = buf[2..].chunks_exact(2).map(|pair| {
-                let bytes = [pair[0], pair[1]];
-                if big {u16::from_be_bytes(bytes)} else {u16::from_le_bytes(bytes)}
+            let units = buf[2..].as_chunks::<2>().0.iter().map(|&bytes| {
+                if big {
+                    u16::from_be_bytes(bytes)
+                } else {
+                    u16::from_le_bytes(bytes)
+                }
             });
-            decoded = char::decode_utf16(units).collect::<Result<String,_>>().map_err(|_|"invalid UTF-16 file")?;
+            decoded = char::decode_utf16(units)
+                .collect::<Result<String, _>>()
+                .map_err(|_| "invalid UTF-16 file")?;
             decoded.as_bytes()
         } else {
             buf.strip_prefix(b"\xef\xbb\xbf").unwrap_or(buf)
@@ -160,8 +165,8 @@ impl Scanner {
                 if self.files_only {
                     return Ok((1, vec![], false));
                 }
-                if !self.count_only && rows.len()+previous.len() >= MAX_ROWS {
-                    return Ok((hits,rows,true));
+                if !self.count_only && rows.len() + previous.len() >= MAX_ROWS {
+                    return Ok((hits, rows, true));
                 }
                 hits += 1;
                 if self.count_only {
@@ -176,7 +181,9 @@ impl Scanner {
                     break;
                 }
             } else if line <= until {
-                if rows.len() >= MAX_ROWS {return Ok((hits,rows,true));}
+                if rows.len() >= MAX_ROWS {
+                    return Ok((hits, rows, true));
+                }
                 rows.push(Row::new(line, text, None));
             } else if self.context > 0 {
                 if previous.len() == self.context {

@@ -57,7 +57,7 @@ fn linked(meta: &Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
-fn validate_root(base:&Path, root: &Path) -> Result<PathBuf, &'static str> {
+fn validate_root(base: &Path, root: &Path) -> Result<PathBuf, &'static str> {
     let mut path = base.to_path_buf();
     for component in root.components() {
         match component {
@@ -207,7 +207,7 @@ impl Answers {
     }
 }
 
-fn search(base:&Path, query: Query) -> Result<Value, &'static str> {
+fn search(base: &Path, query: Query) -> Result<Value, &'static str> {
     let root = query.root.as_deref().unwrap_or(Path::new("."));
     let glob = query.tool == Tool::Glob;
     let view = query
@@ -320,7 +320,10 @@ fn search(base:&Path, query: Query) -> Result<Value, &'static str> {
                 match scanner.scan(path, &mut buffer, remaining) {
                     Ok((0, _, _)) => return WalkState::Continue,
                     Ok((count, rows, truncated)) => {
-                        if truncated {answers.lock().unwrap().partial=Some("matching rows limited; narrow the search");}
+                        if truncated {
+                            answers.lock().unwrap().partial =
+                                Some("matching rows limited; narrow the search");
+                        }
                         file.count = count;
                         file.rows = rows;
                     }
@@ -339,20 +342,32 @@ fn main() -> io::Result<()> {
         Some(path) => PathBuf::from(path),
         None => std::env::current_dir()?,
     };
-    if !base.is_absolute() {return Err(io::Error::other("invalid workspace"));}
+    if !base.is_absolute() {
+        return Err(io::Error::other("invalid workspace"));
+    }
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     loop {
         let mut input = Vec::new();
-        let size = (&mut stdin).take(MAX_INPUT+2).read_until(b'\n',&mut input)?;
-        if size == 0 {return Ok(());}
-        if size as u64 > MAX_INPUT+1 {return Err(io::Error::other("request too large"));}
-        let answer = serde_json::from_slice(&input).map_err(|_|"invalid search request")
-            .and_then(|query| search(&base,query)).unwrap_or_else(|error|json!({"v":1,"error":error}));
+        let size = (&mut stdin)
+            .take(MAX_INPUT + 2)
+            .read_until(b'\n', &mut input)?;
+        if size == 0 {
+            return Ok(());
+        }
+        if size as u64 > MAX_INPUT + 1 {
+            return Err(io::Error::other("request too large"));
+        }
+        let answer = serde_json::from_slice(&input)
+            .map_err(|_| "invalid search request")
+            .and_then(|query| search(&base, query))
+            .unwrap_or_else(|error| json!({"v":1,"error":error}));
         let bytes = serde_json::to_vec(&answer)?;
         if bytes.len() > MAX_OUTPUT {
             stdout.write_all(br#"{"v":1,"error":"result too large; narrow the search"}"#)?;
-        } else {stdout.write_all(&bytes)?;}
+        } else {
+            stdout.write_all(&bytes)?;
+        }
         stdout.write_all(b"\n")?;
         stdout.flush()?;
     }

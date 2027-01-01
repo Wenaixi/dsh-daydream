@@ -135,6 +135,30 @@ test('超出单页预算的前文要能够续取，最后一页没有重复和�
   assert.equal(state.starts,1)
 })
 
+test('定位结果跨页只续取已有命中，末页仍不报告完整总数',async t=>{
+  const {run,grep,env,state}=await fixture(t,{a:('needle'+'a'.repeat(480)+'\n').repeat(15)})
+  env.options.budget=4096
+  const first=await run({pattern:'needle',intent:'locate',context:0},grep)
+  assert.ok(first.cursor)
+  const last=await run({cursor:first.cursor},grep)
+  assert.equal(last.complete,false)
+  assert.equal(last.total,undefined)
+  assert.equal(last.atLeast,10)
+  assert.equal(last.cursor,undefined)
+  assert.equal(first.matches.length+last.matches.length,10)
+  assert.equal(state.starts,1)
+})
+
+test('递归搜索不进入指向工作区外的目录链接',async t=>{
+  const {run,cwd,grep}=await fixture(t,{})
+  const outside=join(cwd,'..','outside')
+  await mkdir(outside)
+  await writeFile(join(outside,'other.ts'),'elsewhere')
+  await symlink(outside,join(cwd,'alias'),'junction')
+  assert.deepEqual((await run({pattern:'*.ts',scope:'all'})).paths,[])
+  assert.equal((await run({pattern:'elsewhere',scope:'all'},grep)).total,0)
+})
+
 test('空目录和无匹配不冒充错误；拒绝无授权、远端、链接、元数据和异常参数', async t => {
   const { run, cwd, state, grep, glob, exec } = await fixture(t, {})
   await mkdir(join(cwd, 'empty'))
