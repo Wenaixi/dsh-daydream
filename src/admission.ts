@@ -8,6 +8,7 @@ import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Capability, Options } from './options.ts'
 import type { ToolFactory } from './contracts.ts'
 import { ResultStore } from './results.ts'
+import { trackReads } from './repeat.ts'
 
 const capabilities = ['read','glob','grep','bash'] as const
 const alternatives = {
@@ -42,6 +43,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
   const agents = ctx.agents
   const states = new Map<Agent,State>()
   const store = new ResultStore()
+  const finalizeRead = trackReads(ctx)
   let busy = false, closed = false, queued = false
   const include = registry.include({
     get(name,agent) {
@@ -106,7 +108,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
         })
         const run = tool.execute
         const search = kind !== 'text' ? {...tool,name} : undefined
-        active = { source,settings,factory,tool:{...tool, async execute(args,exec) {
+        active = { source,settings,factory,tool:{...tool, ...(key === 'read' ? {finalizeContent:finalizeRead} : {}), async execute(args,exec) {
           if (!live() || exec.agent !== agent) throw Error('Tool no longer available in this session')
           if (exec.host && key !== 'read') throw Error('Unsupported execution host; no local fallback')
           if (search) return invoke(ctx,search,args,exec,live)

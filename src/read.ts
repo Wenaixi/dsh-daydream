@@ -3,7 +3,7 @@ import type { ToolEnv } from './contracts.ts'
 
 const file = { file_path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } } as const
 const windowArgs = { byteOffset: { type: 'integer' }, byteLimit: { type: 'integer' } } as const
-const fields = { ...file, ...windowArgs, ref: { type: 'string' }, files: {
+const fields = { ...file, ...windowArgs, full: { type: 'boolean', description: 'Show unchanged text again.' }, ref: { type: 'string' }, files: {
   type: 'array', items: { type: 'object', additionalProperties: false, properties: file },
 } } as const
 const line = { type: 'object', additionalProperties: false, properties: {
