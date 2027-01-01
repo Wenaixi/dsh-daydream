@@ -116,7 +116,7 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
   if (q.cursor !== undefined) {
     if (Object.keys(q).length !== 1) invalid('cursor 必须单独传入')
     check(q.cursor, 128)
-    const text = env.load(exec, q.cursor)
+    const text = await env.load(exec, q.cursor)
     if (!text) invalid('快照已失效，请重新查询')
     return page(env, exec, JSON.parse(text), limit)
   }

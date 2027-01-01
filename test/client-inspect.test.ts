@@ -70,7 +70,7 @@ test('首次挂载失败可重试，报告和回看共享贡献，卸载只释�
   }, (fn: Function) => disposers.push(fn()))
   const signal = new AbortController().signal
   await assert.rejects(readReport(ctx, 'A', signal), /断开/)
-  assert.deepEqual(await Promise.all([readReport(ctx, 'A', signal), recall(ctx, 'A', 'ref', signal)]), [{ events: 8 }, '旧值'])
+  assert.deepEqual(await Promise.all([readReport(ctx, 'A', signal), recall(ctx, 'A', 'ref', 'original', signal)]), [{ events: 8 }, '旧值'])
   assert.equal(mounts, 2)
   await Promise.all(disposers.map(fn => fn()))
   assert.equal(releases, 1)
@@ -105,7 +105,7 @@ for (const occupied of [false, true]) test(occupied ? '重名时仍保留插件�
 test('仅取规范引用，元数据优先，不拿任意路径回看', () => {
   const { recallRef } = load('cards.tsx')
   const id = 'dd:24f85db4-3636-4981-8f9a-57f51eafaf16'
-  assert.equal(recallRef({}, `x\nref: ${id}\r\n`), id)
+  assert.equal(recallRef({}, `x\nref: ${id}\r\n`), undefined)
   assert.equal(recallRef({ ref: id }, 'ref: ../../private'), id)
   assert.equal(recallRef(null, `prefix ref: ${id}`), undefined)
   assert.equal(recallRef({ ref: '../../private' }, 'ref: file'), undefined)

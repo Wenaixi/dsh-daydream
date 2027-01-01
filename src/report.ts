@@ -67,6 +67,7 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
   const pending = new Map<string, Call>()
   let generation = 0
   let checks: (Check & { content: string; latest?: Call })[] = []
+  let planSize = 0
 
   function begin(id: string, name: unknown, args: Row, started?: number) {
     const call: Call = { segments: [], started }
@@ -101,6 +102,7 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
     if (!failed && call.plan?.length && Array.isArray(content) && content.length === 1 &&
         content[0]?.type === 'text' && content[0].text === approved) {
       checks = call.plan.map((command,i)=>({index:i+1,content:command,todoStatus:'pending',status:'unknown',exitCode:null}))
+      planSize = checks.length
     }
     if (failed || ['nonzero','denied','aborted','timedOut','runnerFailed','signaled'].includes(String(meta.status))) report.failed++
     else for (const segment of new Set(call.segments)) {
@@ -130,6 +132,7 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
       const d = row(event.data)
       if (type === 'turn/start' || (type === 'plan/mode' && d.active === true)) {
         checks = []
+        planSize = 0
         pending.clear()
       }
       if (type === 'tool/result' && typeof event.surfaceOp === 'object') continue
@@ -151,12 +154,16 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
       } else if (type === 'tool/ptc-dispatch' && typeof d.subCallId === 'string') {
         finish(d.subCallId, !!d.isError, row(d.meta), event.time, d.content)
       } else if (type === 'todo/write' && Array.isArray(d.todos)) {
-        checks = d.todos.slice(0, 100).flatMap((item, i) => {
+        const planned = checks.slice(0,planSize)
+        const todos = d.todos.slice(0, 100).flatMap((item, i) => {
           const { content, status } = row(item)
           if (typeof content !== 'string' || content.length > 4096 || !(status === 'pending' || status === 'in_progress' || status === 'completed')) return []
+          const match = planned.find(c => c.content === content || c.content === /^(?:(?:执行|运行|run)\s*)?`([^`]+)`[。.]?$/i.exec(content)?.[1])
+          if (match) { match.todoStatus = status; return [] }
           const old = checks.find(c => c.content === content)
-          return [{ content, status: 'unknown', exitCode: null, ...old, index: i + 1, todoStatus: status }]
+          return [{ content, status: 'unknown' as const, exitCode: null, ...old, index: planSize + i + 1, todoStatus: status as Check['todoStatus'] }]
         })
+        checks = [...planned,...todos].slice(0,100)
       } else if ((type === 'job/registered' || type === 'job/settled') && d.owner === session.id && typeof d.jobId === 'string' && typeof d.startedAt === 'number') {
         const job = jobs.get(d.jobId) ?? { index: jobs.size + 1, startedAt: d.startedAt, finishedAt: null, status: 'unknown' }
         if (type === 'job/settled' && typeof d.finishedAt === 'number' && (d.status === 'completed' || d.status === 'failed' || d.status === 'killed')) {
@@ -170,7 +177,7 @@ export async function inspectSession(session: Session, signal?: AbortSignal) {
   return { ...report, jobs: [...jobs.values()].slice(-100), checks: checks.map(({ content, latest, ...check }) => check) }
 }
 
-export function installReports(ctx: Context, describe: (agent: Agent) => Row, lookup: (agent: Agent, ref: string) => string | undefined): void {
+export function installReports(ctx: Context, describe: (agent: Agent) => Row, lookup: (agent: Agent, ref: string, callId:string) => Promise<string | undefined> | string | undefined): void {
   class Reports extends TypertRemoteService {
     static inject = ['agents']
     constructor(ctx: Context) { super(ctx, 'daydream') }
@@ -189,11 +196,14 @@ export function installReports(ctx: Context, describe: (agent: Agent) => Row, lo
       return { ...report, state: JSON.parse(JSON.stringify(describe(agent))) }
     }
 
-    async recall(sessionId: string, ref: string, signal?: AbortSignal) {
+    async recall(sessionId: string, ref: string, callId: string, signal?: AbortSignal) {
       signal?.throwIfAborted()
       const agent = this.agent(sessionId)
       if (typeof ref !== 'string' || !/^dd:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref)) return null
-      return lookup(agent, ref) ?? null
+      if (typeof callId !== 'string' || !callId || callId.length > 512) return null
+      const text = await lookup(agent, ref, callId)
+      signal?.throwIfAborted()
+      return agent === this.agent(sessionId) ? text ?? null : null
     }
   }
   // Node 直接运行 .ts 时不解析装饰器语法，按标准方法装饰器协议登记原型。

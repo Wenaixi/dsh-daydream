@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Options } from './options.ts'
 
 type Owner = { session: object }
-type Entry = { owner: Owner; session: object; text: string; bytes: number; expires: number; valid: () => boolean; kind: string }
+type Origin = { callId:string; authorize:()=>Promise<boolean> }
+type Entry = { owner: Owner; session: object; text: string; bytes: number; expires: number; valid: () => boolean; kind: string; origin?:Origin }
 
 export class ResultStore {
   private entries = new Map<string, Entry>()
@@ -10,7 +11,7 @@ export class ResultStore {
   private now: () => number
   constructor(now = Date.now) { this.now = now }
 
-  save(owner: Owner, text: string, opts: Options, valid: () => boolean, kind = 'text') {
+  save(owner: Owner, text: string, opts: Options, valid: () => boolean, kind = 'text', origin?:Origin) {
     const limit = opts.cacheMiB * 1024 * 1024
     const bytes = Buffer.byteLength(text)
     if (!bytes || bytes > limit || !opts.cacheHours || !valid()) return
@@ -19,9 +20,16 @@ export class ResultStore {
       if (entry.expires <= now || this.bytes + bytes > limit || this.entries.size >= 512) this.drop(ref, entry)
     }
     const ref = `dd:${randomUUID()}`
-    this.entries.set(ref, {owner, session: owner.session, text, bytes, valid, kind, expires: now + opts.cacheHours * 3600000})
+    this.entries.set(ref, {owner, session: owner.session, text, bytes, valid, kind, origin, expires: now + opts.cacheHours * 3600000})
     this.bytes += bytes
     return ref
+  }
+
+  async authorized(owner:Owner, ref:string, kind:string, callId?:string) {
+    const origin = this.entries.get(ref)?.origin
+    if (!origin || (callId !== undefined && origin.callId !== callId) || this.load(owner,ref,kind) === undefined) return
+    if (!await origin.authorize()) return
+    return this.load(owner,ref,kind)
   }
 
   load(owner: Owner, ref: string, kind = 'text') {

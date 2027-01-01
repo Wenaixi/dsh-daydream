@@ -65,7 +65,9 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
     const roots = registry.getAll(agent).map(canonical)
     const program = roots.some(t=>t.name === 'run_code') && modules.some(name=>
       name === '@deepseek-ai/dsh-tool-registry-ptc' || name === 'dsh-flash-presets/hybrid')
-    const exposed = (tool:ToolDefinition) => program || registry.getAll(agent).some(t=>canonical(t) === tool)
+    const direct = (tool:ToolDefinition) => registry.getAll(agent).some(t=>canonical(t) === tool)
+    const exposed = (tool:ToolDefinition) => direct(tool) || program
+    const sameLayer = (entry:Active) => roots.includes(entry.source) ? direct(entry.tool) : program && !direct(entry.tool)
     const deny:string[] = []
     for (const key of capabilities) {
       const factory = factories[key]
@@ -92,6 +94,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
           const request = {...exec, name:'read', definition:read, arguments:{file_path:path,offset:line,limit:1}}
           if (!registry.checkGuards(request)) return request
         }
+        const originalArgs = new WeakMap<ToolRunContext,unknown>()
         const tool = factory({ctx,original:source,options:settings,
           allowed(cap,exec) {
             if (exec.agent !== agent || !live()) return false
@@ -103,10 +106,24 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
             const gate = await ctx.waterfall(scopeTarget(registry,agent),'tools/pre-execute',request,async()=>({kind:'allow' as const}))
             return gate.kind === 'allow' && live()
           },
-          invoke: (args,exec,direct) => invoke(ctx,direct && key === 'bash'
-            ? fastShell(ctx,source,direct.path,direct.command,live) : source,args,exec,live),
-          save: (exec,text) => exec.host || exec.agent !== agent ? undefined : store.save(agent,text,settings,live,kind),
-          load: (exec,ref) => exec.host || exec.agent !== agent ? undefined : store.load(agent,ref,kind),
+          invoke(args,exec,launch) {
+            originalArgs.set(exec,args)
+            return invoke(ctx,launch && key === 'bash'
+              ? fastShell(ctx,source,launch.path,launch.command,live) : source,args,exec,live)
+          },
+          save(exec,text) {
+            if (exec.host || exec.agent !== agent) return
+            const args = originalArgs.get(exec) ?? exec.arguments
+            const callId = exec.callId
+            const authorize = async () => {
+              const request = {agent, name, definition:source, arguments:args, callId, rootCallId:callId,
+                token:Symbol() as ToolRunContext['token'],signal:ctx.fiber.signal}
+              const gate = await ctx.waterfall(scopeTarget(registry,agent),'tools/pre-execute',request,async()=>({kind:'allow' as const}))
+              return gate.kind === 'allow' && !registry.checkGuards(request)
+            }
+            return store.save(agent,text,settings,live,kind,{callId,authorize})
+          },
+          load: (exec,ref) => exec.host || exec.agent !== agent ? undefined : store.authorized(agent,ref,kind),
         })
         const run = tool.execute
         const search = kind !== 'text' ? {...tool,name} : undefined
@@ -120,7 +137,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
         }}}
       }
       state.tools.set(key,active)
-      if (registry.getRegistration(active.tool.name,agent) !== active.tool || !exposed(active.tool)) {
+      if (registry.getRegistration(active.tool.name,agent) !== active.tool || !sameLayer(active)) {
         state.tools.delete(key); view.reason='filtered'; continue
       }
       deny.push(name)
@@ -132,7 +149,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
       state.unmask = scoped.restrict({deny})
     }
     for (const entry of state.tools.values()) {
-      if (registry.getRegistration(entry.source.name,agent) || !exposed(entry.tool)) throw Error('Tool mapping changed while applying restrictions')
+      if (registry.getRegistration(entry.source.name,agent) || !sameLayer(entry)) throw Error('Tool mapping changed while applying restrictions')
     }
   }
 
@@ -173,5 +190,5 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
   }
   ctx.effect(()=>dispose)
   refresh()
-  return {dispose, refresh, status:(agent:Agent)=>states.get(agent)?.view ?? {}, recall:(agent:Agent,ref:string)=>store.load(agent,ref)}
+  return {dispose, refresh, status:(agent:Agent)=>states.get(agent)?.view ?? {}, recall:(agent:Agent,ref:string,callId:string)=>store.authorized(agent,ref,'text',callId)}
 }

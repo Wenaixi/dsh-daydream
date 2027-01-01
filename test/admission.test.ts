@@ -6,6 +6,8 @@ import { options } from '../src/options.ts'
 import { readTool } from '../src/read.ts'
 import * as search from '@deepseek-ai/dsh-tool-fs-search'
 import { globTool, grepTool } from '../src/search.ts'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 test('任意名原生模式只接管允许的工具，撤权和卸载恢复正确', async t => {
   const {ctx,names,agent} = await fixture(t)
@@ -94,4 +96,32 @@ test('更换搜索服务后不可继续持有旧工具实现', async t=>{
   const result = await call('dd_read',{file_path:file})
   assert.equal(result.isError,false)
   assert.equal(uses,1)
+})
+
+test('混合预设只在直调层开放 read 而过滤 dd_read 时不得遮掉原入口',async t=>{
+  const {ctx,agent,names,root}=await fixture(t,'ptc')
+  const direct = new NativeToolRegistry()
+  agent.ctx.get('tools').setRoot({
+    register: tool=>direct.register(tool),include:r=>direct.include(r),
+    get:(n,a)=>n==='read'?direct.get(n,a):root.get(n,a),
+    getAll:a=>[...root.getAll(a),...direct.getAll(a).filter(x=>x.name==='read')],
+  })
+  assert.ok(names().includes('read'))
+  mountTools(ctx,()=>options({}),{read:readTool})
+  assert.ok(names().includes('read'))
+})
+
+test('卡片回看绑定调用 id 且原始参数需重新通过当前策略', async t=>{
+  const {ctx,tools,agent}=await fixture(t)
+  let ref
+  const binding=mountTools(ctx,()=>options({}),{read:env=>{
+    const tool=readTool(env)
+    return {...tool,execute:async (args,exec)=>{ref=env.save(exec,'retained');return tool.execute(args,exec)}}
+  }})
+  await executeModelToolFixture(ctx,{name:'dd_read',agent,signal:new AbortController().signal,callId:'one',arguments:{file_path:'中文 sample.txt'}})
+  assert.ok(ref)
+  assert.equal(await binding.recall(agent,ref,'two'),undefined)
+  assert.equal(await binding.recall(agent,ref,'one'),'retained')
+  tools.guard(e=> e.name==='read' && e.arguments.file_path==='中文 sample.txt' ? 'revoked' : undefined)
+  assert.equal(await binding.recall(agent,ref,'one'),undefined)
 })

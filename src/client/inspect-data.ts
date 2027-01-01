@@ -20,7 +20,7 @@ export type Client = Context & {
     $mount(contribution: TypertRemoteContribution): Promise<TypertDisposer>
     daydream: {
       inspect(id: string, signal: AbortSignal): Promise<RemoteResult<Inspection>>
-      recall(id: string, ref: string, signal: AbortSignal): Promise<RemoteResult<string | null>>
+      recall(id: string, ref: string, callId: string, signal: AbortSignal): Promise<RemoteResult<string | null>>
     }
     job: {
       list(request: { sessionId: string }, signal: AbortSignal): AsyncIterable<{ jobs: Job[] }>
@@ -40,7 +40,7 @@ const remote: TypertRemoteContribution = {
   descriptors: ['inspect', 'recall'].map(method => ({
     id: `dsh-daydream#daydream/${method}`, service: 'daydream', namespace: 'daydream', method,
     invocation: { kind: 'direct' }, cancellation: { parameter: 'signal' },
-    parameters: (method === 'inspect' ? ['sessionId'] : ['sessionId', 'ref']).map(name => ({
+    parameters: (method === 'inspect' ? ['sessionId'] : ['sessionId', 'ref', 'callId']).map(name => ({
       name, wire: name, source: 'json', codec: codec('string'),
     })),
     result: codec(`dsh-daydream/report#${method}`),
@@ -75,8 +75,8 @@ export async function readReport(ctx: Context, id: string, signal: AbortSignal) 
   return result.value
 }
 
-export async function recall(ctx: Context, id: string, ref: string, signal: AbortSignal) {
-  const result = await (await reports(ctx, signal)).recall(id, ref, signal)
+export async function recall(ctx: Context, id: string, ref: string, callId: string, signal: AbortSignal) {
+  const result = await (await reports(ctx, signal)).recall(id, ref, callId, signal)
   return result.ok ? result.value : null
 }
 
