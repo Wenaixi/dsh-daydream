@@ -7,7 +7,7 @@ import React, { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { EngineStatus } from '../engine.ts'
 import { choices, modeKeys, options, ranges, type Preferences } from '../options.ts'
-import { changes, edit, rebase, safeMode, save, triggerTokens, type Field } from './settings-draft.ts'
+import { changes, edit, issue, loadState, rebase, safeMode, save, triggerTokens, type Field } from './settings-draft.ts'
 import { openInspector, useCurrentSession, type UseSessions } from './inspector.tsx'
 import { type Client, observe, readStatus, useCopy } from './inspect-data.ts'
 
@@ -26,7 +26,11 @@ const labels = {
   conflict: ['其他地方已修改设置。草稿仍在，重新载入会放弃本次编辑。', 'Settings changed elsewhere. Your draft is intact. Reload to discard it.'],
   failed: ['保存失败，草稿仍在。请检查连接后重试。', 'Save failed. Your draft is intact. Check the connection and retry.'],
   mismatch: ['回读与草稿不一致。请重新载入核对。', 'The saved settings differ from the draft. Reload to check.'],
-  invalid: ['请核对各模式的范围。原文保留量须小于实际触发量。', 'Check the ranges in each mode. Retention must be below the effective threshold.'],
+  invalid: ['请修正标出的字段。', 'Correct the highlighted field.'],
+  offline: ['配置读取失败，显示的值可能已过期。', 'Could not read settings. Displayed values may be stale.'],
+  incomplete: ['配置数据不完整，暂时无法保存。', 'Settings are incomplete. Saving is disabled.'],
+  unavailable: ['宿主未提供此配置。', 'These settings are unavailable.'],
+  loading: ['正在读取配置…', 'Loading settings…'], readonly: ['此配置只读。', 'Settings are read-only.'],
   unchanged: ['没有更改。', 'No changes.'], saving: ['正在保存…', 'Saving…'], dirty: ['尚未保存', 'Unsaved changes'],
 } as const
 
@@ -85,11 +89,11 @@ const style = `
 .dd-settings .dd-change{color:var(--accent)}
 .dd-settings .dd-error{color:var(--dsw-alias-label-error);grid-column:1/-1}
 .dd-settings input:is(:user-invalid,[aria-invalid=true]){border-color:var(--dsw-alias-state-error-primary)}
-.dd-settings .dd-save{position:sticky;bottom:0;padding-block:12px;background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--line)}
+.dd-settings .dd-save{padding-block:12px;background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--line)}
 .dd-settings .dd-save .dd-actions{margin-top:8px;justify-content:flex-end}
-.dd-settings :is(input,select,summary,button){scroll-margin-block:12px 7rem}
+.dd-settings :is(input,select,summary,button){scroll-margin-block:12px}
 .dd-settings [role=status]:not(:empty){margin-block:8px}
-@container daydream (max-width:31rem){.dd-settings .dd-row{grid-template-columns:1fr}.dd-settings .dd-control{justify-content:flex-start}.dd-settings .dd-control select{width:100%}.dd-settings .dd-save{position:static}}
+@container daydream (max-width:31rem){.dd-settings .dd-row{grid-template-columns:minmax(0,1fr)}.dd-settings .dd-control{justify-content:flex-start}.dd-settings .dd-control select{width:100%}}
 @container daydream (max-width:21rem){.dd-settings .dd-runtime{grid-template-columns:1fr}.dd-settings .dd-runtime>div+div{border:0;padding:0}}
 @media(pointer:coarse){.dd-settings :is(button:not([role=switch]),summary,input,select){min-height:48px;font-size:max(1rem,1em)}}`
 
@@ -108,6 +112,9 @@ const failures:Record<string,[string,string]> = {
 function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<Preferences>; useSessions: UseSessions }) {
   const id = useId()
   const snapshot = useSyncExternalStore(fn => form.subscribe(fn), () => form.getSnapshot())
+  const mirror = ctx.configForms.describe()
+  const described = useSyncExternalStore(fn => mirror.subscribe(fn), () => mirror.getSnapshot())
+  const loading = loadState(snapshot, described)
   const t = useCopy(ctx as Client)
   const zh = t('zh', 'en') === 'zh'
   const label = (key: keyof typeof labels) => labels[key][zh ? 0 : 1]
@@ -117,7 +124,15 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
   const [status, setStatus] = useState<Awaited<ReturnType<typeof save>> | 'saving' | 'dirty'>()
   const [report, setReport] = useState<{ session: string; state: State | null }>()
   const [refresh, setRefresh] = useState(0)
-  const [invalid, setInvalid] = useState<Field>()
+  const [focus, setFocus] = useState<ReturnType<typeof issue>>()
+  useEffect(() => {
+    if (!focus) return
+    const input = document.getElementById(`${id}-${focus.key}`)
+    const group = input?.closest('details')
+    if (group) group.open = true
+    input?.focus()
+    setFocus(undefined)
+  }, [focus, id])
   const session = useCurrentSession(useSessions)
   const state = report?.session === session ? report?.state : undefined
   const policy = state?.policy
@@ -150,24 +165,37 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
   const draft = pending?.draft ?? snapshot.value ?? {}
   const layer = mode ? draft.modes?.[mode] : draft.defaults
   const current = options(draft, mode)
-  const blocked = snapshot.status !== 'ready' || !snapshot.writable || snapshot.revision === undefined || !snapshot.value
-  const conflict = !!pending && (pending.revision !== snapshot.revision || status==='conflict' || status==='mismatch') && status !== 'saving'
+  const blocked = loading !== 'ready'
+  const invalid = pending && issue(draft, runtime)
+  const conflict = !!pending && (pending.revision !== snapshot.revision || status==='conflict' || status==='mismatch' ||
+    snapshot.value && changes(pending.base, snapshot.value).length > 0) && status !== 'saving'
   const edits = pending ? changes(pending.base,pending.draft) : []
   function update(next: Preferences) {
     if (blocked || !snapshot.value || snapshot.revision === undefined) return
     const base=pending?.base ?? snapshot.value
     const dirty=changes(base,next).length>0
     setPending(dirty ? {base,revision:pending?.revision ?? snapshot.revision,draft:next} : undefined)
-    setStatus(dirty?'dirty':undefined)
-    setInvalid(undefined)
+    setStatus(dirty ? status === 'mismatch' ? status : 'dirty' : undefined)
   }
   function change(key: Field, value?: number | string) { update(edit(draft, mode, key, value)) }
   async function submit() {
     if (!pending || blocked || conflict || status === 'saving') return
+    if (invalid) {
+      setMode(invalid.mode)
+      setFocus(invalid)
+      setStatus('invalid')
+      return
+    }
     setStatus('saving')
-    const result = await save(form, pending.base, pending.revision, draft, runtime)
+    const result = await save(form, pending.base, pending.revision, draft, runtime, mirror)
     if (result === 'saved' || result === 'unchanged') setPending(undefined)
     setStatus(result)
+  }
+  function reasonFor(key: string, tool: NonNullable<State['tools']>[string]) {
+    const shell = state?.engines?.shell
+    if (key === 'bash' && !tool.active && tool.reason === 'not-ready' && tool.provider === 'pwsh' &&
+      shell?.state === 'ready' && shell.backend === 'pwsh') return t('保留系统入口', 'System shell preserved')
+    return reasons[tool.reason]?.[zh ? 0 : 1] ?? tool.reason
   }
   function row(key: Field) {
     const value = layer?.[key] ?? current[key]
@@ -178,8 +206,8 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
     const overridden = Object.hasOwn(layer ?? {}, key)
     const changed=edits.some(op=>op.path.at(-1)===key && (mode?op.path[0]==='modes' && op.path[1]===mode:op.path[0]==='defaults'))
     const tool=state?.tools?.[key]
-    const reason=tool && (reasons[tool.reason]?.[zh?0:1] ?? tool.reason)
-    const error=invalid===key
+    const reason = tool && reasonFor(key, tool)
+    const error = invalid?.mode === mode && invalid.key === key
     return <div className="dd-row" key={key}>
       <div><label htmlFor={name}>{label(key)}</label>
         <small id={`${name}-hint`}>{[
@@ -196,15 +224,15 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
           disabled={value === 0 || noCompaction} value={Number(value) || 10} aria-valuetext={Number(value) ? `${value}%` : label('native')} onChange={e => change(key, e.currentTarget.valueAsNumber)}/>}
         <input id={name} type="number" inputMode="numeric" required name={key} min={min} max={max} step={1}
           aria-invalid={error} aria-describedby={`${name}-hint${error?` ${name}-error`:''}`}
-          onBlur={e=>{if(!e.currentTarget.validity.valid) setInvalid(key)}}
-          onInvalid={e=>{const group=e.currentTarget.closest('details'); if(group) group.open=true; setInvalid(key)}}
-          disabled={key === 'ratio' && (value === 0 || noCompaction) || key === 'retainTokens' && noCompaction} value={Number.isNaN(value) || key === 'ratio' && value === 0 ? '' : value}
+          disabled={!error && (key === 'ratio' && (value === 0 || noCompaction) || key === 'retainTokens' && noCompaction)} value={Number.isNaN(value) || key === 'ratio' && value === 0 ? '' : value}
           onChange={e => change(key, e.currentTarget.valueAsNumber)}/>
       </>}
       {mode && <Button size="sm" aria-label={`${overridden ? t('恢复继承', 'Inherit') : t('固定当前值', 'Pin value')} · ${label(key)}`}
         onClick={() => change(key, overridden ? undefined : value)}>{overridden ? t('恢复继承', 'Inherit') : t('固定当前值', 'Pin value')}</Button>}
       </div>
-      {error && <small className="dd-error" id={`${name}-error`}>{t(`请输入 ${min} 至 ${max} 的整数。`,`Enter a whole number from ${min} to ${max}.`)}</small>}
+      {error && <small className="dd-error" id={`${name}-error`}>{invalid.reason === 'threshold'
+        ? t('原文保留量须小于实际触发量。','Retention must be below the effective threshold.')
+        : t(`请输入 ${min} 至 ${max} 的整数。`,`Enter a whole number from ${min} to ${max}.`)}</small>}
     </div>
   }
   const ratio = layer?.ratio ?? current.ratio
@@ -223,16 +251,18 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
     const detail=info?.state==='unavailable' && (fallback || tool?.reason==='not-ready')
       ? (failures[info.reason ?? 'failed'] ?? failures.failed)[zh?0:1]
       : tool?.reason==='not-ready' && info?.state==='pending'?t('引擎准备中，可稍后刷新。','Preparing. Refresh shortly.')
-      : !active && tool ? reasons[tool.reason]?.[zh?0:1] : undefined
+      : !active && tool ? reasonFor(key === 'shell' ? 'bash' : 'search', tool) : undefined
     return <div><dt>{title}</dt><dd data-active={active}>{value || t('待检测','Not checked')}</dd>{detail && <small>{detail}</small>}</div>
   }
-  const summary=edits.map(({path})=>{
+  const summary = new Map<string, string[]>()
+  for (const { path } of edits) {
     const key=path.at(-1) as Field
-    const scope=path[0]==='modes'?presetName(String(path[1])):t('全局','Global')
-    return `${scope} · ${path.length===2 && path[0]==='modes'?t('全部继承','Reset overrides'):label(key)}`
-  })
+    const scope = path[0] === 'modes' ? String(path[1]) : ''
+    if (!summary.has(scope)) summary.set(scope, [])
+    summary.get(scope)!.push(path.length === 2 && scope ? t('全部继承','Reset overrides') : label(key))
+  }
   const autoTitle=t('自动提前整理对话','Compact conversations early')
-  return <form className="dd-settings" aria-label={t('白日梦设置', 'Daydream settings')} onSubmit={e => { e.preventDefault(); void submit() }}>
+  return <form noValidate className="dd-settings" aria-label={t('白日梦设置', 'Daydream settings')} onSubmit={e => { e.preventDefault(); void submit() }}>
     <style>{style}</style>
     <div className="dd-head"><strong>{t('当前会话','Current session')}{state?.preset && ` · ${presetName(state.preset)}`}</strong>
       <div className="dd-actions"><Button size="sm" onClick={()=>setRefresh(value=>value+1)}>{t('刷新状态','Refresh status')}</Button>
@@ -241,8 +271,12 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
     {!session?<p>{t('打开会话后可查看实际引擎。','Open a session to see active engines.')}</p>:
       state===null?<p className="dd-error">{t('无法读取会话状态，请刷新重试。','Session unavailable. Refresh to retry.')}</p>:null}
     <dl className="dd-runtime">{engine('shell')}{engine('search')}</dl>
+    {blocked && <div role="status"><p>{label(loading)}</p>
+      {(loading === 'offline' || loading === 'incomplete') && <Button size="sm" onClick={() => void mirror.ensure({refresh:true})}>{t('重新读取配置','Retry loading settings')}</Button>}
+    </div>}
     <fieldset disabled={blocked || status === 'saving'}><legend>{t('工具偏好','Tool preferences')}</legend>
       <div className="dd-row"><div><label htmlFor={`${id}-scope`}>{t('设置范围','Apply to')}</label>
+        {mode && <small>{presetName(mode)}</small>}
         <small>{mode ? sameMode?t('正在编辑当前模式','Editing the active mode'):t('不影响当前模式','Does not affect the active mode'):t('模式例外优先于全局','Mode overrides take priority')}</small></div>
         <div className="dd-control">
         <select id={`${id}-scope`} name="mode" value={mode} onChange={e => setMode(e.currentTarget.value)}>
@@ -278,15 +312,18 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
       </details>
     </fieldset>
     <div className={pending?'dd-save':undefined}>
-      <p role="status" className={conflict || status==='failed' || status==='invalid'?'dd-error':undefined}>{blocked ? snapshot.status==='loading'?t('正在读取配置…','Loading settings…'):snapshot.status==='ready' && !snapshot.writable?t('此配置只读。','Settings are read-only.'):t('配置不可用，请检查连接后重新打开设置。','Settings unavailable. Check the connection and reopen settings.') : conflict ? label('conflict') : status && status!=='dirty' && label(status)}</p>
-      {pending && <><small>{t(`待保存 ${edits.length} 项`,`${edits.length} pending`)}：{summary.join('、')}</small>
+      <p role="status" className={conflict || status==='failed' || status==='invalid'?'dd-error':undefined}>{!blocked && (status === 'mismatch' ? label('mismatch') : conflict ? label('conflict') : status && status!=='dirty' && label(status))}</p>
+      {pending && <><small>{t(`待保存 ${edits.length} 项`,`${edits.length} pending`)}</small>
+      {Array.from(summary, ([scope, fields]) => <small key={scope}>{scope ? presetName(scope) : t('全局','Global')}{t('：',': ')}{fields.join(t('、',', '))}</small>)}
       <div className="dd-actions">
-      <Button size="sm" disabled={status === 'saving'} onClick={() => { setPending(undefined); setStatus(undefined);setInvalid(undefined) }}>{t('放弃草稿', 'Discard draft')}</Button>
+      <Button size="sm" disabled={status === 'saving'} onClick={() => { setPending(undefined); setStatus(undefined) }}>{t('放弃草稿', 'Discard draft')}</Button>
       {conflict ? <Button size="sm" variant="outline" disabled={blocked} onClick={() => {
         const { value, revision } = snapshot
         if (value && revision !== undefined) {
-          setPending({ base: value, revision, draft: rebase(pending.base, draft, value) })
-          setStatus('dirty')
+          const next = rebase(pending.base, draft, value)
+          const dirty = changes(value, next).length > 0
+          setPending(dirty ? { base: value, revision, draft: next } : undefined)
+          setStatus(dirty ? 'dirty' : 'unchanged')
         }
       }}>{t('在最新设置上重放改动', 'Reapply edits to latest settings')}</Button>:
         <Button type="submit" size="sm" variant="primary" disabled={blocked || status==='saving'}>{t('保存更改','Save changes')}</Button>}
@@ -297,11 +334,11 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
 
 export function installSettings(ctx: Context): void {
   ctx.inject(['configForms'], scope => {
-    scope.effect(() => scope.configForms.whileServed(['dsh-daydream'], () => {
+    scope.effect(() => {
       const form = scope.configForms.get<Preferences>('dsh-daydream')
       const { slots } = ctx as Client
       return slots.register({ name: 'plugins.bundle.config', key: 'dsh-daydream' },
-        ({ useSessions }: { useSessions: UseSessions }) => <Settings ctx={ctx} form={form} useSessions={useSessions}/>)
-    }))
+        ({ useSessions }: { useSessions: UseSessions }) => <Settings ctx={scope} form={form} useSessions={useSessions}/>)
+    })
   })
 }

@@ -1,4 +1,4 @@
-import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { ConfigForm, ConfigFormSnapshot, SettingsDescribeFace, SettingsMirrorSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-settings/types'
 import { choices, modeKeys, options, ranges, type Preferences } from '../options.ts'
 
@@ -24,20 +24,45 @@ export function safeMode(id: string) {
   return !!id && !['__proto__', 'prototype', 'constructor'].includes(id)
 }
 
-export function valid(draft: Preferences, runtime: Runtime = {}) {
+type Issue = { mode: string; key: Field; reason: 'range' | 'threshold' }
+
+export function issue(draft: Preferences, runtime: Runtime = {}): Issue | undefined {
   const defaults = options(draft)
   for (const [key, value] of Object.entries(draft.defaults ?? {})) {
-    if (!(Object.hasOwn(choices, key) || Object.hasOwn(ranges, key)) || defaults[key as Field] !== value) return false
+    if (!(Object.hasOwn(choices, key) || Object.hasOwn(ranges, key)) || defaults[key as Field] !== value)
+      return { mode: '', key: key as Field, reason: 'range' }
   }
   for (const [id, layer] of Object.entries(draft.modes ?? {})) {
-    if (!safeMode(id)) return false
+    if (!safeMode(id)) return { mode: id, key: 'read', reason: 'range' }
     const resolved = options(draft, id)
     for (const [key, value] of Object.entries(layer)) {
-      if (!modeKeys.includes(key as Field) || resolved[key as Field] !== value) return false
+      if (!modeKeys.includes(key as Field) || resolved[key as Field] !== value)
+        return { mode: id, key: key as Field, reason: 'range' }
     }
   }
   const { ratio, retainTokens } = options(draft, runtime.preset)
-  return !ratio || !retainTokens || retainTokens < (triggerTokens(ratio, runtime) ?? Infinity)
+  if (ratio && retainTokens && retainTokens >= (triggerTokens(ratio, runtime) ?? Infinity)) {
+    const mode = runtime.preset && draft.modes?.[runtime.preset]?.retainTokens !== undefined ? runtime.preset : ''
+    return { mode, key: 'retainTokens', reason: 'threshold' }
+  }
+}
+
+export function valid(draft: Preferences, runtime?: Runtime) {
+  return !issue(draft, runtime)
+}
+
+export function loadState(snapshot: ConfigFormSnapshot<Preferences>, mirror: SettingsMirrorSnapshot) {
+  if (mirror.error !== null) return 'offline'
+  if (!mirror.view) return 'loading'
+  const row = mirror.view.namespaces.find(entry => entry.ns === 'dsh-daydream')
+  if (!row) return 'unavailable'
+  // RC2 解码失败也会推进版本，但表单仍保留上一次成功的值。
+  const value = row.value as Preferences | undefined
+  const record = (item: unknown) => !!item && typeof item === 'object' && !Array.isArray(item)
+  if (snapshot.status !== 'ready' || snapshot.revision === undefined || snapshot.revision !== row.revision || !snapshot.value ||
+    !value || !record(value.defaults) || !record(value.modes) || !Object.values(value.modes ?? {}).every(record) ||
+    !valid(value) || changes(snapshot.value, value).length) return 'incomplete'
+  return snapshot.writable && mirror.view.writable ? 'ready' : 'readonly'
 }
 
 function changedKeys(before: Layer = {}, after: Layer = {}) {
@@ -71,17 +96,19 @@ export function changes(base: Preferences, draft: Preferences) {
 }
 
 export async function save(form: Pick<ConfigForm<Preferences>, 'mutate' | 'getSnapshot'>,
-  base: Preferences, revision: number, draft: Preferences, runtime?: Runtime) {
+  base: Preferences, revision: number, draft: Preferences, runtime?: Runtime, mirror?: Pick<SettingsDescribeFace, 'getSnapshot'>) {
   if (!valid(draft, runtime)) return 'invalid'
   const ops = changes(base, draft)
   if (!ops.length) return 'unchanged'
   try {
     const current = form.getSnapshot()
+    if (mirror && loadState(current, mirror.getSnapshot()) !== 'ready') return 'failed'
     if (current.status !== 'ready' || !current.writable || !current.value) return 'failed'
     if (current.revision !== revision || changes(base,current.value).length) return 'conflict'
     const accepted = await form.mutate(ops, revision)
     const latest = form.getSnapshot()
     if (!accepted) return latest.revision !== revision ? 'conflict' : 'failed'
+    if (mirror && loadState(latest, mirror.getSnapshot()) !== 'ready') return 'mismatch'
     if (latest.status !== 'ready' || !latest.value || changes(latest.value, draft).length) return 'mismatch'
     return 'saved'
   } catch {
