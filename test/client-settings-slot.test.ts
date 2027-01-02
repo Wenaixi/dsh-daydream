@@ -4,10 +4,16 @@ import { build } from 'esbuild'
 
 test('宿主提供配置时按包名注册，撤销注入时移除设置入口', async () => {
   const result = await build({
-    entryPoints: ['src/client/settings.tsx'], bundle: true, write: false, format: 'esm',
+    entryPoints: ['src/client/settings.tsx'], bundle: true, write: false, format: 'cjs',
+    external: ['@deepseek-ai/dsh-client-ui-primitives'],
     define: { 'process.env.NODE_ENV': '"production"' },
   })
-  const { installSettings } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64'))
+  const mod = {exports:{}}
+  Function('module','require',result.outputFiles[0].text)(mod,(name:string)=>{
+    assert.equal(name,'@deepseek-ai/dsh-client-ui-primitives')
+    return {}
+  })
+  const {installSettings}=mod.exports
   const registrations = new Map<string, unknown>()
   let dispose: () => void = () => {}
   const ctx = {

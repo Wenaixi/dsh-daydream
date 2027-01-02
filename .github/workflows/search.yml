@@ -171,3 +171,14 @@ jobs:
           DD_TEST_DSH_RUNTIME: ${{ github.workspace }}
           DD_TEST_BUNDLE: ${{ github.workspace }}/dist/smoke/node_modules/dsh-daydream/lib/index.js
       - run: node scripts/bench-search.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.target == 'win32-x64'
+        with:
+          name: daydream-windows-qa
+          path: |
+            dist/dsh-daydream-*-win32-x64.tgz
+            dist/SHA256SUMS
+            dist/niubash-*-win32-x64-sources.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

@@ -28,7 +28,7 @@ const host = await build({
 })
 const client = await build({
   entryPoints: ['src/client/index.ts'], outfile: 'lib/client.js', format: 'cjs', platform: 'browser',
-  target: 'es2022', bundle: true, external: ['react'], legalComments: 'eof', metafile: true,
+  target: 'es2022', bundle: true, external: ['react','@deepseek-ai/dsh-client-ui-primitives'], legalComments: 'eof', metafile: true,
   banner: { js: `window.__ModuleLoader__.load({id:${JSON.stringify(manifest.name)},factory(require){const module={exports:{}};` },
   footer: { js: 'return module.exports;}});' },
 })
