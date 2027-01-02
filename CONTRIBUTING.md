@@ -16,6 +16,8 @@
 
 提交 PR 后，查看对应提交的 [Search](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml) 结果。如果检查还没运行，在 PR 里注明即可。需要对比性能时，请说明要比较的场景，附上已有的 [Benchmark](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml) 运行链接。比较耗时前，先核对两边的权限、搜索范围和结果是否一致。
 
-普通 PR 不需要改版本号或打标签。维护者用 `v0.1.0` 这样的版本标签触发发布，发布流程将 Linux、Windows 和 macOS 的搜索引擎合并到同一个 `dsh-daydream` 包。
+普通 PR 不需要改版本号或打标签。维护者应先在 `main` 上等 Search 的三平台构建、合包和离线安装全部通过，再对同一个提交推送 `v0.1.0` 这样的标签。Release 只使用对应提交通过验收的 `daydream-universal` 归档，不重新打包。若产物过期，在原提交上重新运行 Search。
+
+GitHub Release 与 npm 是两个独立渠道。首次发布要用 npm 授权的账号上传已验证的 `.tgz`，核对官网的 `dist.integrity` 和 `latest`。配置 [npm 可信发布](https://docs.npmjs.com/trusted-publishers/) 时，工作流名填 `release.yml`，仓库变量 `NPM_PUBLISHER` 设为 `trusted`；使用专用发布密钥的仓库设为 `token` 并配置 `NPM_TOKEN`。未配置时自动发布只到 GitHub，不能把跳过的 npm 任务当成已上架。禁止移动已发布标签或用同一版本替换包内容。
 
 项目采用 MIT 许可证。请确认你有权按该许可提交改动，并遵守[行为准则](CODE_OF_CONDUCT.md)。
