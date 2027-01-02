@@ -76,7 +76,7 @@ test('首次挂载失败可重试，报告和回看共享贡献，卸载只释�
   assert.equal(releases, 1)
 })
 
-for (const occupied of [false, true]) test(occupied ? '重名时仍保留插件入口与工具卡' : '/dd 仅注册客户端动作和原位卡片', () => {
+for (const occupied of [false, true]) test(occupied ? '命令重名仍保留检查器且不注册工具视图' : '/dd 仅注册客户端动作，调用和产出交给宿主', () => {
   const { installInspector, openInspector } = load('inspector.tsx')
   const registered: string[] = []
   const actions: {name: string; available(session: {sessionId: string}): boolean; ui: {kind: string; run(session: {sessionId: string}): void}}[] = []
@@ -92,7 +92,7 @@ for (const occupied of [false, true]) test(occupied ? '重名时仍保留插件�
     locale: { getSnapshot: () => ({ active: 'zh' }) },
   }
   installInspector(ctx)
-  assert.deepEqual(registered.sort(), ['dd_bash', 'dd_glob', 'dd_grep', 'dd_read', 'shell.overlay'])
+  assert.deepEqual(registered, ['shell.overlay'])
   assert.deepEqual(actions.map(c => [c.name, c.ui.kind]), occupied ? [] : [['dd', 'action']])
   if (!occupied) {
     assert.equal(actions[0].available({ sessionId: 'A' }), true)
