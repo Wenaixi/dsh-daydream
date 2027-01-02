@@ -1,5 +1,9 @@
 name: Search
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -10,7 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: windows-latest, target: win32-x64 }
+          - { os: macos-latest, target: darwin-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -35,21 +42,75 @@ jobs:
         run: npm test
       - name: Search and host regression including fallback
         if: runner.os != 'Linux'
-        run: node --test test/admission.test.ts test/bundle.test.ts test/host.test.ts test/native-search.test.ts test/ptc-host.test.ts test/results.test.ts test/search.test.ts test/search-worker.test.ts
+        run: node --test test/admission.test.ts test/boundaries.test.ts test/bundle.test.ts test/host.test.ts test/native-search.test.ts test/ptc-host.test.ts test/results.test.ts test/search.test.ts test/search-worker.test.ts
       - name: Force native execution for the same public contract
         run: node --test test/search.test.ts
         env:
           DD_TEST_NATIVE: '1'
-      - run: npm pack --ignore-scripts --pack-destination dist
-      - name: Validate the package, benchmark both engines, verify fallback
-        run: node scripts/bench-search.mjs
+      - name: Check runner architecture
+        run: node -e "require('node:assert/strict').equal(process.platform+'-'+process.arch,'${{ matrix.target }}')"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: daydream-${{ runner.os }}-${{ runner.arch }}
+          name: ${{ matrix.target }}
+          path: lib/dd-search*
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: search
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          path: lib
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/build.mjs
+        env:
+          DD_BUILD_NATIVE: universal
+      - run: node scripts/check-docs.mjs
+      - run: npm pack --ignore-scripts --pack-destination dist
+      - run: cd dist && sha256sum *.tgz | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: daydream-universal
           path: |
             dist/*.tgz
-            dist/search-benchmark.md
+            dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
-      - name: Compare pinned OPS worker and Flash search configuration
-        run: node scripts/bench-peers.mjs
+
+  install:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: daydream-universal
+          path: dist
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the exact tarball and exercise both backends
+        shell: bash
+        run: |
+          node -e "const fs=require('node:fs'); const [digest,file]=fs.readFileSync('dist/SHA256SUMS','utf8').trim().split(/\s+/);require('node:assert/strict').equal(require('node:crypto').hash('sha256',fs.readFileSync('dist/'+file)),digest)"
+          npm install --prefix dist/smoke --legacy-peer-deps --ignore-scripts --offline --no-audit --no-fund "$PWD"/dist/*.tgz
+          node scripts/bench-search.mjs

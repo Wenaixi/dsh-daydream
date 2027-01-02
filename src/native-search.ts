@@ -7,12 +7,13 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ToolEnv } from './contracts.ts'
 import type { Match, Result } from './search.ts'
 
-declare const __DD_SEARCH__: null | { name:string; platform:string; arch:string; sha256:string }
+declare const __DD_SEARCH__: Record<string,{name:string;sha256:string}>
 
 // 只解析当前安装包中的构建产物，不接受来自工作区、模型或 PATH 的引擎路径。
 export async function bundledSearch() {
-  const pin = typeof __DD_SEARCH__ === 'undefined' ? null : __DD_SEARCH__
-  if (!pin || pin.platform !== process.platform || pin.arch !== process.arch) return
+  const target = `${process.platform}-${process.arch}`
+  const pin = typeof __DD_SEARCH__ === 'undefined' ? undefined : __DD_SEARCH__[target]
+  if (!pin) return
   const file = fileURLToPath(new URL(`./${pin.name}`, import.meta.url))
   const info = await lstat(file)
   if (!info.isFile() || info.size > 32 * 1024 * 1024 || relative(file,await realpath(file))) throw Error('搜索引擎路径异常')

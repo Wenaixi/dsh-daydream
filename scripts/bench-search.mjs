@@ -1,11 +1,11 @@
 // 在托管 CI 解包本次交付物，比较同一个宿主、同一文件集、同一工具入口。
 import assert from 'node:assert/strict'
 import { hash } from 'node:crypto'
-import { mkdtemp, mkdir, writeFile, appendFile, rm, readFile, readdir, realpath } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, appendFile, rm, readFile, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
-import { extract } from 'tar'
+import { list } from 'tar'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import * as search from '@deepseek-ai/dsh-tool-fs-search'
 import { fixture } from '../test/host-fixture.ts'
@@ -15,18 +15,28 @@ import { globTool, grepTool } from '../src/search.ts'
 
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const home=await mkdtemp(join(await realpath(tmpdir()),'dd-ci-'))
-const stage=await mkdtemp(join(process.cwd(),'dist','smoke-'))
+const stage=join(process.cwd(),'dist','smoke')
 const cleanup=[]
 try {
   Object.assign(process.env,{HOME:home,USERPROFILE:home,DSH_HOME:home})
   const pkg=JSON.parse(await readFile('package.json','utf8'))
   const file=`dist/${pkg.name}-${pkg.version}.tgz`
-  await extract({cwd:stage,file,strict:true})
-  const dir=join(stage,'package','lib')
+  const entries=[]
+  await list({file,strict:true,onentry(entry){
+    assert.equal(entry.type,'File')
+    entries.push(entry.path)
+  }})
+  assert.deepEqual(entries.sort(),['package.json',...pkg.files].map(p=>`package/${p}`).sort())
+  const installed=join(stage,'node_modules',pkg.name)
+  const packed=JSON.parse(await readFile(join(installed,'package.json'),'utf8'))
+  assert.equal(packed.name,'dsh-daydream')
+  assert.equal(packed.version,pkg.version)
+  assert.equal(packed.license,'MIT')
+  assert.ok(!packed.private && !pkg.files.some(p=>p.startsWith('runtime/')))
+  for(const script of ['preinstall','install','postinstall','prepare']) assert.ok(!packed.scripts[script])
+  const dir=join(installed,'lib')
   const exe=process.platform==='win32'?'dd-search.exe':'dd-search'
-  const executable=join(dir,exe)
-  assert.ok(!(await readdir(join(stage,'package'))).includes('runtime'))
-  assert.deepEqual((await readdir(dir)).sort(),['client.js',exe,'index.js'])
+  const executable=join(dir,`${process.platform}-${process.arch}`,exe)
   const plugin=(await import(pathToFileURL(join(dir,'index.js')).href)).default
   const t={after:fn=>cleanup.push(fn)}
   const host=await fixture(t)
@@ -116,6 +126,5 @@ try {
   await writeFile('dist/search-benchmark.md',summary)
 } finally {
   for(const fn of cleanup.reverse()) await fn()
-  await rm(stage,{recursive:true,force:true})
   await rm(home,{recursive:true,force:true})
 }
