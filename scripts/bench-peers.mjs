@@ -11,6 +11,7 @@ import * as search from '@deepseek-ai/dsh-tool-fs-search'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import { fixture } from '../test/host-fixture.ts'
 import plugin from '../lib/index.js'
+import { startSample, summarize } from './bench-resources.mjs'
 
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const home=await mkdtemp(join(await realpath(tmpdir()),'dd-peers-'))
@@ -53,19 +54,19 @@ async function pair(dataset,boundary,tool,sides,expected) {
   for(let i=0;i<=n;i++) {
     for(const [order,side] of ((i+reverse)%2?[1,0]:[0,1]).entries()) {
       const [name,run,normalize]=sides[side]
-      const start=performance.now()
+      const end=startSample()
       const result=await run()
-      const ms=performance.now()-start
+      const resources=end()
       assert.deepEqual(normalize(result).sort(),expected)
-      samples[side].push(ms)
-      rawSamples.push({dataset,boundary,tool,name,round:i,order,ms,hits:expected.length})
+      samples[side].push(resources.ms)
+      rawSamples.push({dataset,boundary,tool,name,round:i,order,...resources,hits:expected.length,
+        bytes:Buffer.byteLength(JSON.stringify(result)),answerHash:hash('sha256',JSON.stringify(expected))})
     }
   }
   for(const [i,[name]] of sides.entries()) {
     const [first,...hot]=samples[i]
-    hot.sort((a,b)=>a-b)
-    const median=(hot[Math.floor((n-1)/2)]+hot[Math.floor(n/2)])/2
-    table.push(`|${dataset}|${boundary}|${tool}|${name}|${first.toFixed(2)}|${median.toFixed(2)}|${hot[Math.ceil(n*.95)-1].toFixed(2)}|`)
+    const {median,p95}=summarize(hot)
+    table.push(`|${dataset}|${boundary}|${tool}|${name}|${first.toFixed(2)}|${median.toFixed(2)}|${p95.toFixed(2)}|`)
   }
 }
 

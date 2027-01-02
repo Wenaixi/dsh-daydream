@@ -35,7 +35,8 @@ export async function fixture(t, mode = 'native', sharedDir?: string) {
   const agent = {session:{id:randomUUID(),header:{cwd:dir},append(){},firstLiveSeq:0},status:'idle'}
   agent.ctx = createScope(ctx,agent,{parent}).ctx
   const id = 'custom-' + randomUUID()
-  ctx.provide('agents',{list:()=>[agent]})
+  const agents = [agent]
+  ctx.provide('agents',{list:()=>agents})
   const modules = [fsTools.name, mode === 'native' ? 'tool-registry-native':'tool-registry-ptc'].map(x=>({moduleName:`@deepseek-ai/dsh-${x}`}))
   ctx.provide('agentPresets',{composedPreset:()=>id,inspectCompositions:()=>[{id,modules}],serviceFor:()=>undefined})
   await preset.ctx.plugin(fsTools,{readImage:false})
@@ -44,5 +45,5 @@ export async function fixture(t, mode = 'native', sharedDir?: string) {
   preset.ctx.get('tools').setRoot(root)
   const names = () => tools.getAll(agent).map(t=>t.name)
   const call = (name,args) => executeModelToolFixture(ctx,{agent,name,arguments:args,callId:randomUUID(),signal:new AbortController().signal,toolStep:ToolStep.capture(tools,agent)})
-  return {ctx,dir,file,agent,root,names,call,tools,id,preset}
+  return {ctx,dir,file,agent,agents,parent,root,names,call,tools,id,preset}
 }

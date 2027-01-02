@@ -12,6 +12,7 @@ import { fixture } from '../test/host-fixture.ts'
 import { mountTools } from '../src/admission.ts'
 import { options } from '../src/options.ts'
 import { globTool, grepTool } from '../src/search.ts'
+import { startSample, summarize } from './bench-resources.mjs'
 
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const home=await mkdtemp(join(await realpath(tmpdir()),'dd-ci-'))
@@ -73,7 +74,7 @@ try {
   await mkdir(join(root,'out'))
   await writeFile(join(root,'out/file0.ts'),'needle')
   expected.sort()
-  const table=['|工具|后端|首查 ms|热中位 ms|热 P95 ms|命中|','|---|---|---:|---:|---:|---:|']
+  const table=['|工具|后端|首查 ms|热中位 ms|热 P95 ms|命中|','|---|---|---:|---:|---:|---:|'], samples=[]
   const native=()=>ctx.plugin(plugin,{defaults:{},modes:{}}).await()
   for(const [name,args] of [['dd_glob',{pattern:'file0.ts'}],['dd_grep',{pattern:'needle',context:0}]]) {
     const binding=await native()
@@ -82,9 +83,9 @@ try {
       for(let i=0;i<=30;i++) {
         for(const side of (i%2?[0,1]:[1,0])) {
           const run=side?call:baseline.call
-          const begin=performance.now()
+          const end=startSample()
           const result=await run(name,{path:'corpus',...args})
-          const elapsed=performance.now()-begin
+          const resources=end()
           assert.equal(result.isError,false,JSON.stringify(result.error))
           if(side) assert.deepEqual(launched.splice(0),i?[]:[executable])
           else {
@@ -95,8 +96,9 @@ try {
           assert.equal(result.value.total,32)
           if(name==='dd_glob') assert.deepEqual(result.value.paths,expected)
           else assert.deepEqual(result.value.matches.map(r=>[r.path,r.line,r.text,r.byteOffset]).sort(),expected.map(p=>[p,65,'const needle = 42;',6]).sort())
-          if(i) times[side].push(elapsed)
-          else first[side]=elapsed
+          samples.push({name,backend:side?'dd-search':'rg',round:i,...resources})
+          if(i) times[side].push(resources.ms)
+          else first[side]=resources.ms
         }
       }
       if(name==='dd_grep') {
@@ -107,8 +109,8 @@ try {
       }
     } finally {await binding.dispose()}
     for(const [side,values] of times.entries()) {
-      values.sort((a,b)=>a-b)
-      table.push(`|${name}|${side?'Rust':'rg'}|${first[side].toFixed(2)}|${((values[14]+values[15])/2).toFixed(2)}|${values[28].toFixed(2)}|32|`)
+      const {median,p95}=summarize(values)
+      table.push(`|${name}|${side?'Rust':'rg'}|${first[side].toFixed(2)}|${median.toFixed(2)}|${p95.toFixed(2)}|32|`)
     }
   }
   // 只改解包的测试副本；校验失败必须在启动前保留旧搜索。
@@ -124,6 +126,7 @@ try {
   console.log(summary)
   await appendFile(process.env.GITHUB_STEP_SUMMARY,summary)
   await writeFile('dist/search-benchmark.md',summary)
+  await writeFile('dist/installed-samples.json',JSON.stringify(samples,null,2)+'\n')
 } finally {
   for(const fn of cleanup.reverse()) await fn()
   await rm(home,{recursive:true,force:true})

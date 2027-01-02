@@ -42,18 +42,27 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
       - run: node --test test/boundaries.test.ts test/search-worker.test.ts test/ptc-host.test.ts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 966ebec19c7339ae84891452b2213d0b02769426
+          path: dist/baseline
+          sparse-checkout: src
+          persist-credentials: false
       - name: Search workers and DSH tools
         id: search
         if: inputs.suite != 'shell'
-        run: node scripts/bench-peers.mjs
+        run: python scripts/measure-tree.py dist/search-tree-samples.json node scripts/bench-peers.mjs
       - name: Shell processes and DSH tools
         if: ${{ !cancelled() && inputs.suite != 'search' && (success() || steps.search.outcome == 'failure') }}
-        run: node scripts/bench-shell.mjs
+        run: python scripts/measure-tree.py dist/shell-tree-samples.json node scripts/bench-shell.mjs
       - name: Check resource accounting and shell samples
         if: ${{ !cancelled() && inputs.suite != 'search' }}
         env:
           DD_SHELL_REPORT: dist/shell-samples.json
         run: node --test test/bench-resources.test.ts
+      - name: Compare agent refresh, session reports and idle cost
+        if: ${{ !cancelled() && inputs.suite == 'all' }}
+        run: python scripts/measure-tree.py dist/lifecycle-tree-samples.json node scripts/bench-resources.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:

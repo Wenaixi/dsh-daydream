@@ -5,6 +5,7 @@ import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'n
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extract } from 'tar'
+import { startSample, summarize } from './bench-resources.mjs'
 
 const env = process.env
 assert.ok(env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted' && env.GITHUB_STEP_SUMMARY,
@@ -59,23 +60,18 @@ async function measure(layer, sides) {
       for (let order = 0; order < sides.length; order++) {
         const i = (index + round + order) % sides.length
         const side = sides[i]
-        const cpu = process.cpuUsage()
-        const start = performance.now()
+        const end = startSample()
         const result = await side.run(test)
-        const ms = performance.now() - start
-        const { user, system } = process.cpuUsage(cpu)
-        const rssBytes = process.memoryUsage.rss()
+        const resources = end()
         const output = verify(test, result, side)
-        times[i].push(ms)
-        samples.push({ layer, test: test.name, name: side.name, round, order, ms, ...output, hostCpuUs: user + system, rssBytes })
+        times[i].push(resources.ms)
+        samples.push({ layer, test: test.name, name: side.name, round, order, ...resources, ...output })
       }
     }
     for (const [i, side] of sides.entries()) {
       const [first, ...rest] = times[i]
       assert.equal(rest.length, n)
-      rest.sort((a,b) => a-b)
-      const median = (rest[Math.floor((n-1)/2)] + rest[Math.floor(n/2)]) / 2
-      const p95 = rest[Math.ceil(n * .95) - 1]
+      const {median,p95} = summarize(rest)
       const bytes = samples.find(s => s.layer === layer && s.name === side.name && s.test === test.name).bytes
       table.push(`|${layer}|${test.name}|${side.name}|${first.toFixed(3)}|${median.toFixed(3)}|${p95.toFixed(3)}|${bytes}|`)
     }
