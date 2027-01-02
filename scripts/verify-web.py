@@ -1,4 +1,6 @@
-"""Windows 下用独立 DSH 与无头 Chrome 验收当前 npm 包，不导入用户配置。"""
+"""Windows 下仅用验过摘要的 CI 归档、独立 RC2 和空白浏览器资料。"""
+import argparse
+import hashlib
 import json
 import os
 import re
@@ -14,7 +16,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 
-def verify(page, profile):
+def verify(page, profile, output, baseline):
     paths, frames, errors = [], [], []
     page.on('pageerror', lambda error: errors.append(type(error).__name__))
     page.on('websocket', lambda ws: ws.on('framesent', lambda data: frames.append(len(data))))
@@ -49,6 +51,10 @@ def verify(page, profile):
     form = plugins()
     mode = form.locator('[name=mode]')
     mode.locator('option[value=standard]').wait_for(state='attached')
+    if baseline:
+        form.screenshot(path=output / 'before.png')
+        assert not errors, errors
+        return
     form.locator('summary').filter(has_text='当前会话').click()
     for tool in ('dd_read', 'dd_glob', 'dd_grep', 'dd_bash'):
         form.get_by_text(re.compile(tool + '.*已接管')).wait_for()
@@ -74,12 +80,11 @@ def verify(page, profile):
     assert not errors, errors
 
 
-def run(root):
-    repo = Path(__file__).resolve().parents[1]
+def run(root, archive, output, baseline):
     cli = Path(os.environ['DSH_INSTALL_DIR']).resolve()
     node = Path(shutil.which('node')).resolve()
     version = json.loads((cli / 'package.json').read_text('utf8'))['version']
-    package = json.loads((repo / 'package.json').read_text('utf8'))
+    assert version == '0.4.0-rc.2', version
     home, work, dsh, tmp = [root / name for name in ('user', 'workspace', 'dsh', 'tmp')]
     for path in (home, work, dsh, tmp):
         path.mkdir()
@@ -103,10 +108,11 @@ def run(root):
     link = nm / '@deepseek-ai'
     sp.run(['cmd', '/d', '/c', 'mklink', '/J', str(link), str(cli.parent)], cwd=work, stdout=sp.DEVNULL, check=True)
     assert link.resolve() == cli.parent
-    pack = sp.run([node, node.parent / 'node_modules/npm/bin/npm-cli.js', 'pack', str(repo), '--ignore-scripts', '--json'],
-                  cwd=work, capture_output=True, timeout=60, check=True)
-    archive = work / json.loads(pack.stdout)[0]['filename']
     with tarfile.open(archive) as tar:
+        package = json.load(tar.extractfile('package/package.json'))
+        assert package['name'] == 'dsh-daydream' and package['os'] == ['win32']
+        assert package['cpu'] == [sp.check_output([node, '-p', 'process.arch'], text=True).strip()]
+        assert all(item.isfile() and item.name.startswith('package/') for item in tar)
         tar.extractall(nm, filter='data')
     assert (nm / 'package').resolve() == nm / 'package'
     (nm / 'package').rename(nm / 'dsh-daydream')
@@ -144,7 +150,11 @@ def run(root):
                 page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(f'http://127.0.0.1:{port}/') else r.abort())
                 page.goto(urls[0][0], timeout=40000)
                 page.wait_for_load_state('networkidle', timeout=20000)
-                verify(page, profile)
+                try:
+                    verify(page, profile, output, baseline)
+                except Exception:
+                    page.screenshot(path=output / 'failure.png')
+                    raise
             finally:
                 browser.close()
     finally:
@@ -156,11 +166,22 @@ def run(root):
             with socket.socket() as sock:
                 sock.settimeout(2)
                 assert sock.connect_ex(('127.0.0.1', int(urls[0][1]))) != 0
-    print('DSH', version, '检查器、设置保存与回读、独立实例退出均通过')
+    print('DSH', version, '基线截图完成' if baseline else '检查器、设置保存与回读通过', '独立实例已退出')
 
 
 if __name__ == '__main__':
     if not __debug__ or os.name != 'nt':
         raise SystemExit('需要 Windows 与启用断言的 Python')
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--archive', type=Path, required=True)
+    parser.add_argument('--sha256', required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--baseline', action='store_true')
+    args = parser.parse_args()
+    archive = args.archive.resolve(strict=True)
+    with archive.open('rb') as f:
+        assert hashlib.file_digest(f, 'sha256').hexdigest() == args.sha256.lower(), 'CI 归档摘要不匹配'
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='ddqa-') as temp:
-        run(Path(temp).resolve())
+        run(Path(temp).resolve(), archive, output, args.baseline)
