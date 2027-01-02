@@ -3,6 +3,24 @@ import assert from 'node:assert/strict'
 import { ResultStore } from '../src/results.ts'
 import { options } from '../src/options.ts'
 
+test('512 条满额时先释放过期项，不挤掉仍有效的早期结果',()=>{
+  let now=0
+  const store=new ResultStore(()=>now)
+  const owner={session:{}}
+  const put=(text,hours=24)=>store.save(owner,text,options({defaults:{cacheHours:hours}}),()=>true)
+  const first=put('still here')
+  for(let i=1;i<511;i++) put(String(i))
+  assert.equal(store.load(owner,first),'still here')
+  const short=put('expires first',1)
+  assert.equal(store.load(owner,first),'still here')
+  now=3600000
+  put('replace expired')
+  assert.equal(store.load(owner,short),undefined)
+  assert.equal(store.load(owner,first),'still here')
+  put('evict oldest')
+  assert.equal(store.load(owner,first),undefined)
+})
+
 test('只允许同一会话、分支和授权状态下的原持有者回看', () => {
   const store = new ResultStore()
   const owner = { session: {} }

@@ -43,6 +43,37 @@ test('按实际会话和目录复用，退出后无活动进程', async()=>{
   assert.ok(jobs.every(j=>j.stopped))
 })
 
+test('收到终止请求但尚未退出的进程仍由卸载等待',async()=>{
+  const {jobs,workers,run,a}=host()
+  await run()
+  const terminate=jobs[0].terminate
+  let requested=false,finished=false
+  jobs[0].terminate=()=>{requested=true}
+  workers.release(a)
+  const draining=workers.dispose().then(()=>{finished=true})
+  await new Promise(setImmediate)
+  assert.equal(requested,true)
+  assert.equal(finished,false)
+  terminate()
+  await draining
+  assert.equal(finished,true)
+})
+
+test('响应帧 16 MiB 临界按字节计，超一字节只关本次进程',async()=>{
+  const {jobs,workers,run,a}=host()
+  for(const delta of [-1,0,1]) {
+    const pending=run(a,'/a','pending')
+    const bytes=16*1024*1024+delta
+    jobs[0].stdout.write(Buffer.alloc(bytes,97))
+    jobs[0].stdout.write('\n')
+    if(delta<=0) assert.equal((await pending).length,bytes)
+    else await assert.rejects(pending,/提前退出/)
+  }
+  assert.equal(jobs.length,1)
+  assert.equal(jobs[0].stopped,true)
+  await workers.dispose()
+})
+
 test('忙碌时让出并发，取消不复用或重发已交给进程的请求',async()=>{
   const {jobs,workers,run,a}=host()
   const ctrl=new AbortController()

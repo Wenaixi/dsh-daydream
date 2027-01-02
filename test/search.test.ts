@@ -112,6 +112,20 @@ test('快照不重扫、拒绝混合查询和失效游标，定位提前终止�
   assert.equal(state.stops, state.native ? 0 : 1)
 })
 
+test('四页命中游标可原样传回，行号不重不漏且只启动一次',async t=>{
+  const {run,grep,state}=await fixture(t,{'a.txt':'needle\n'.repeat(37)})
+  const rows=[]
+  let page=await run({pattern:'needle',context:0},grep)
+  for(let i=0;i<4;i++) {
+    rows.push(...page.matches.map(m=>m.line))
+    assert.equal(page.complete,i===3)
+    if(i<3) page=await run({cursor:page.cursor},grep)
+  }
+  assert.equal(page.cursor,undefined)
+  assert.deepEqual(rows,Array.from({length:37},(_,i)=>i+1))
+  assert.equal(state.starts,1)
+})
+
 test('长上下文按预算返回，撤权后续页不泄露周边行', async t => {
   const surround = ('a'.repeat(500) + '\n').repeat(10)
   const { run, grep, state } = await fixture(t, { 'b.ts': (surround + 'hit\n' + surround).repeat(3) })
