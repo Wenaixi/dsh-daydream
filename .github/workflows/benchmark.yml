@@ -49,6 +49,11 @@ jobs:
       - name: Shell processes and DSH tools
         if: ${{ !cancelled() && inputs.suite != 'search' && (success() || steps.search.outcome == 'failure') }}
         run: node scripts/bench-shell.mjs
+      - name: Check resource accounting and shell samples
+        if: ${{ !cancelled() && inputs.suite != 'search' }}
+        env:
+          DD_SHELL_REPORT: dist/shell-samples.json
+        run: node --test test/bench-resources.test.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
