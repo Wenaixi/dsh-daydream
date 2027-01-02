@@ -7,12 +7,18 @@ import type { Options } from './options.ts'
 
 type Step = Parameters<Events['agent/pre-step']>[0]
 const attempted = new WeakMap<Session, string>()
+const failures = new WeakMap<Session, { generation: number; routes: Map<string, number> }>()
 
-async function answeredRange(session: Session, measurement: TokenMeasurement, retain: number) {
+async function answeredRange(session: Session, measurement: TokenMeasurement, retain: number, signal: AbortSignal) {
   const { nodes } = measurement
   const surface = session.surface.nodes
   if (!nodes.length || nodes.length !== surface.length || nodes.some((node, i) => node.seq !== surface[i])) return
-  const event = async (seq: number) => (await session.readEvents(SessionLogOffset(seq), SessionLogOffset(seq + 1)))[0]
+  const event = async (seq: number) => {
+    signal.throwIfAborted()
+    const [item] = await session.readEvents(SessionLogOffset(seq), SessionLogOffset(seq + 1))
+    signal.throwIfAborted()
+    return item
+  }
   const first = (await event(nodes[0].seq))?.type === 'system/message' ? 1 : 0
   const start = nodes[first]?.seq
   if (start === undefined || !toolPairingBalancedBefore(session, start)) return
@@ -79,10 +85,26 @@ export async function compact(ctx: Context, step: Step, options: Options, facts:
   facts.totalTokens = totalTokens
   if (totalTokens >= nativeThresholdTokens) return '已达原生整理线，交由宿主处理'
   if (totalTokens < thresholdTokens) return '未达提前整理线'
-  const range = await answeredRange(session, measurement, retainTokens)
-  if (!range || session.seq !== revision || session.seq !== measurement.logRevision) return '没有稳定且已回答的范围'
+  // 原生整理等历史替换会改变摘要输入，普通追加不重置失败预算。
+  const generation = session.surface.replaceGeneration
+  const budget = failures.get(session)
+  const routes = budget?.generation === generation ? budget.routes : new Map<string, number>()
+  const target = JSON.stringify([provider, model])
+  const count = routes.get(target) ?? 0
+  if (count >= (override?.maxPressureFailures ?? config.maxPressureFailures)) return '连续失败，已暂停提前整理'
   const signal = AbortSignal.any([step.signal, ctx.fiber.signal])
+  const range = await answeredRange(session, measurement, retainTokens, signal)
+  if (!range || session.seq !== revision || session.seq !== measurement.logRevision) return '没有稳定且已回答的范围'
   signal.throwIfAborted()
-  await engine.compactRegion(range.start, range.end, agent, signal)
+  try {
+    await engine.compactRegion(range.start, range.end, agent, signal)
+    routes.delete(target)
+  } catch (error) {
+    if (!signal.aborted) {
+      routes.set(target, count + 1)
+      failures.set(session, { generation, routes })
+    }
+    throw error
+  }
   return '已提前整理'
 }
