@@ -2,7 +2,7 @@
 
 本仓独立开发白日梦。交付入口见[使用说明](README.md)。修改搜索协议、进程复用、权限或基准前，读[搜索约定](docs/search.md)。[旧版验证记录](docs/verification.md)不能用作新包的验收证据。旧 Windows Niubash 归档未完成配套源码许可核验，不得上传或发布。
 
-专属 Rust 搜索引擎位于 `native/`。按用户规定，编译、测试、打包与性能对照严格限定在远端托管 CI；本机只做编辑、静态检查和 Git 操作，禁止运行 Cargo、rustc、构建脚本及本地模拟 CI。用户已授权将 `Wenaixi/dsh-daydream` 设为公有并推送本任务改动以运行 CI，不授权发布 npm 或改主实例。
+编译、测试、打包和性能对照只在 GitHub 托管 CI 进行。禁止本机编译、模拟 CI 或使用真实 DSH 配置。用户已授权将 `Wenaixi/dsh-daydream` 设为公有、推送本任务改动、发布 GitHub v0.1.0 与 npm `dsh-daydream@0.1.0`。每个发布渠道使用同一份经过三平台复验的归档，禁止重打已发布标签。
 
 - 改工具、模式适配、设置、检查器或验收条件前，读[设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。判断某项参考功能该不该引入时，查[能力对照](docs/superpowers/specs/2027-01-01-reference-map.md)。
 - 目标是同一任务、同等权限、同样正确，减少等待与有效输入成本。不要为跑分偷换搜索范围，不把字符数当 Token。

@@ -8,3 +8,4 @@ runtime/
 *.tgz
 .env*
 native/target/
+/THIRD-PARTY-NOTICES.txt
