@@ -67,7 +67,7 @@ test('真实 RC2 默认执行 Niubash，原入口拒批零启动，插件卸载�
   assert.equal(result.isError,false,JSON.stringify(result.error))
   assert.equal(result.value.stdout.text.trim(),'ready')
   assert.equal(starts.length,1)
-  if(windows) assert.equal(starts[0][0],niu)
+  if(windows) assert.equal(realpathSync.native(starts[0][0]),realpathSync.native(niu))
   else assert.ok(starts[0].at(-1)?.includes(`exec '${niu}' -c`),JSON.stringify(starts))
   writeFileSync(join(dir,"-中文 a'b.sh"),'echo script; exit 17\n')
   const script=await run({script_path:"-中文 a'b.sh"})
