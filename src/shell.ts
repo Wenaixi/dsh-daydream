@@ -66,6 +66,11 @@ export function shellTool(env: ToolEnv, niuPath?: string): ToolDefinition {
   return {
     ...original, name: 'dd_bash', description: 'Use Bash syntax, not PowerShell. Pass command or script_path. Follow a returned jobId instead of rerunning. Never replay a denied or interrupted command.',
     parameters,
+    presentCall(raw) {
+      if (!raw || typeof raw !== 'object') return
+      const {script_path,...args}=raw as Args
+      return original.presentCall?.(typeof script_path==='string' && !args.command ? {...args,command:script_path} : raw)
+    },
     async execute(raw, exec) {
       exec.signal.throwIfAborted()
       if (!env.allowed('bash', exec) || (niuPath && (exec.host || !isAbsolute(niuPath)))) throw new Error('当前主机不可用，请检查命令权限。')
