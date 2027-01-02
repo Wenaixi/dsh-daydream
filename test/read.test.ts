@@ -11,7 +11,7 @@ function fixture() {
     async invoke({file_path: path, offset, limit}) {
       calls.push([path,offset,limit])
       if (path === 'missing') throw Error('not found')
-      return { path, offset, totalLines: 100, lines: Array.from({length:limit}, (_,i) => ({ number: offset+i, text:'天地abc' })) }
+      return { path, offset, totalLines: 1000, lines: Array.from({length:limit}, (_,i) => ({ number: offset+i, text:'天地abc' })) }
     } })
   return { calls, run: (args, signal = new AbortController().signal) => tool.execute(args, {signal}) }
 }
@@ -33,6 +33,18 @@ test('字节窗不切断汉字，分页不重跑，过期不误读文件', async
   assert.equal((await run({ref:'dd:ok',offset:2,limit:1})).files[0].lines[0].text,'one')
   await assert.rejects(run({ref:'dd:gone'}))
   assert.equal(calls.length,1)
+})
+
+test('普通行被总预算截断也能带版本续读，不额外调用读取', async () => {
+  const {run,calls} = fixture()
+  const file_path='abc.txt'
+  const first = await run({file_path,limit:1000})
+  const {lines,nextByte,version} = first.files[0]
+  assert.ok(nextByte && version)
+  const last = lines.at(-1)
+  const page = await run({file_path,offset:last.number,byteOffset:nextByte,version})
+  assert.equal(last.text + page.files[0].lines[0].text,'天地abc')
+  assert.equal(calls.length,2)
 })
 
 test('非法范围、多个来源和已取消的请求均不触发文件读取', async () => {

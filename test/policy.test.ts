@@ -96,7 +96,7 @@ function history(defaults: Partial<Options> = {}, summarize?: (signal: AbortSign
   }
   const ranges: number[][] = []
   const config = Object.freeze({ auto: true, thresholdRatio: 0.9, headroomTokens: 5000, retainTail: false,
-    minSummaryTokens: 1024, maxTokens: 4096, summarizationProvider: '',
+    minSummaryTokens: 1024, maxTokens: 4096, summarizationProvider: '', maxPressureFailures: 3,
     modelPolicies: [{ provider: 'p', model: 'm', headroomTokens: 15000 }] })
   const f = fixture({ ratio: 60, ...defaults }, session, {
     tokenMeter: { measure: () => ({ nodes, logRevision: events.length, totalTokens: 80000 }) },
@@ -152,6 +152,58 @@ test('原生已整理、切换模型、预算冲突、表面变动和关闭开�
     await f.step()
     assert.deepEqual(f.ranges, [])
   }
+})
+
+test('倒扫时取消步骤或卸载插件，当前读取结束后不再读取历史', async () => {
+  for (const unload of [false, true]) {
+    const f = history()
+    const fiber = new AbortController()
+    Object.assign(f.ctx, { fiber })
+    const reads: number[] = []
+    Object.assign(f.session, { async readEvents(from: number, to: number) {
+      reads.push(from)
+      if (reads.length === 2) (unload ? fiber : f.controller).abort(new Error('停止倒扫'))
+      return f.events.slice(from, to)
+    } })
+    if (unload) await f.step(design)
+    else await assert.rejects(f.step(design), /停止倒扫/)
+    assert.deepEqual(reads, [0, 7])
+    assert.deepEqual(f.ranges, [])
+    assert.deepEqual(f.selections, [])
+  }
+})
+
+test('提前整理按会话和路由分别暂停，原生整理后恢复', async () => {
+  const fail = () => { throw new Error('摘要失败') }
+  const f = history({}, fail)
+  Object.assign(f.config.modelPolicies[0], { maxPressureFailures: 2 })
+  Object.assign(f.session, {
+    requestHeader: () => ({ config: f.modelSelection }),
+    requestContext: () => ({ ...f.modelSelection, contextWindow: 100000 }),
+  })
+  for (let i = 1; i <= 3; i++) await f.step('', i)
+  assert.equal(f.ranges.length, 2)
+  f.modelSelection.model = 'other'
+  for (let i = 4; i <= 7; i++) await f.step('', i)
+  assert.equal(f.ranges.length, 5)
+  f.modelSelection.model = 'm'
+  await f.step('', 8)
+  assert.equal(f.ranges.length, 5)
+  const other = history({}, fail)
+  await other.step()
+  assert.equal(other.ranges.length, 1)
+  Object.assign(f.session.surface, { replaceGeneration: 1 })
+  await f.step('', 9)
+  assert.equal(f.ranges.length, 6)
+})
+
+test('提前整理成功清除之前的连续失败', async () => {
+  let attempts = 0
+  const f = history({}, () => {
+    if (++attempts !== 2) throw new Error('摘要失败')
+  })
+  for (let i = 1; i <= 6; i++) await f.step('', i)
+  assert.equal(attempts, 5)
 })
 
 test('摘要返回前取消仍向上传递，不启动计划或再试', async () => {

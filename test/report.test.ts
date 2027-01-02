@@ -134,7 +134,7 @@ test('真实 Typert 标记会话资源；报告不取回原文，拒绝未知会
   await new Promise(resolve => setImmediate(resolve))
   const service = ctx.get('daydream') as any
   const markers = remoteMethods(service)
-  assert.deepEqual(markers.map(m => m.method).sort(), ['inspect', 'recall', 'status'])
+  assert.deepEqual(markers.map(m => m.method), ['status'])
   for (const m of markers) assert.equal(m.resources?.session?.('s', 'no'), 's')
   assert.deepEqual((await service.inspect('s')).state, { preset: 'p', policy: {} })
   assert.equal(reads, 0)

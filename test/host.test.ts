@@ -6,6 +6,26 @@ import { mountTools } from '../src/admission.ts'
 import { options } from '../src/options.ts'
 import { readTool } from '../src/read.ts'
 
+test('普通行续读拒绝同长度改写，手动字节定位仍读取当前文本', async t=>{
+  const {ctx,file,call}=await fixture(t)
+  await writeFile(file,'天地abc')
+  mountTools(ctx,()=>options({}),{read:readTool})
+  const args={file_path:file,offset:1,byteLimit:5}
+  const first=await call('dd_read',args)
+  const {version,nextByte}=first.value.files[0]
+  assert.equal(nextByte,3)
+  assert.match(version,/^[a-f0-9]{64}$/)
+  assert.ok(first.content[0].text.includes(version))
+  const next={...args,byteOffset:nextByte}
+  const page=await call('dd_read',{...next,version})
+  assert.equal(page.value.files[0].lines[0].text,'地ab')
+  await writeFile(file,'新文abc')
+  const stale=await call('dd_read',{...next,version})
+  assert.match(stale.value.files[0].error,/changed|变化/)
+  assert.deepEqual(stale.value.files[0].lines,[])
+  assert.equal((await call('dd_read',next)).value.files[0].lines[0].text,'文ab')
+})
+
 test('宿主截断标记不能当作长行原文，续读不可拼接新旧版本', async t=>{
   const {ctx,file,call}=await fixture(t)
   await writeFile(file,'a'.repeat(2500)+'target'+'z'.repeat(2000))

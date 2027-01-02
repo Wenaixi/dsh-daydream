@@ -149,6 +149,28 @@ test('超出单页预算的前文要能够续取，最后一页没有重复和�
   assert.equal(state.starts,1)
 })
 
+test('定位保留末次命中的后文，窗口内的下一命中只在查全续页出现', async t => {
+  for (const tail of [['甲', '乙'], ['甲']]) {
+    const { run, grep, state } = await fixture(t, { a: 'hit\n'.repeat(10) + tail.join('\n') + '\nhit\nend\n' })
+    const args = { pattern: 'hit', context: 2 }
+    const full = await run({ ...args, intent: 'all' }, grep)
+    assert.equal(full.total, 11)
+    assert.deepEqual(full.matches.slice(10).map(row => row.text), tail)
+    assert.ok(full.cursor)
+    const last = await run({ cursor: full.cursor }, grep)
+    assert.deepEqual(last.matches.map(row => row.text), ['hit', 'end'])
+    assert.equal(last.complete, true)
+
+    const located = await run({ ...args, intent: 'locate' }, grep)
+    assert.deepEqual(located.matches, full.matches)
+    assert.equal(located.atLeast, 10)
+    assert.equal(located.complete, false)
+    assert.equal(located.total, undefined)
+    assert.equal(located.cursor, undefined)
+    assert.equal(state.starts, 2)
+  }
+})
+
 test('定位结果跨页只续取已有命中，末页仍不报告完整总数',async t=>{
   const {run,grep,env,state}=await fixture(t,{a:('needle'+'a'.repeat(480)+'\n').repeat(15)})
   env.options.budget=4096
