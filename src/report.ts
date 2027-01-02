@@ -188,12 +188,17 @@ export function installReports(ctx: Context, describe: (agent: Agent) => Row, lo
       return agent
     }
 
+    async status(sessionId: string, signal?: AbortSignal): Promise<Inspection['state']> {
+      signal?.throwIfAborted()
+      // 网关拒绝值为 undefined 的自有字段，策略中的未设置值不发送。
+      return JSON.parse(JSON.stringify(describe(this.agent(sessionId))))
+    }
+
     async inspect(sessionId: string, signal?: AbortSignal): Promise<Inspection> {
       const agent = this.agent(sessionId)
       const report = await inspectSession(agent.session, signal)
       if (agent !== this.agent(sessionId)) throw new Error('会话已切换')
-      // 网关拒绝值为 undefined 的自有字段，策略中的未设置值不发送。
-      return { ...report, state: JSON.parse(JSON.stringify(describe(agent))) }
+      return { ...report, state: await this.status(sessionId,signal) }
     }
 
     async recall(sessionId: string, ref: string, callId: string, signal?: AbortSignal) {
@@ -214,6 +219,7 @@ export function installReports(ctx: Context, describe: (agent: Agent) => Row, lo
     } as ClassMethodDecoratorContext<Reports, typeof method>)
   }
   register('inspect', Reports.prototype.inspect)
+  register('status', Reports.prototype.status)
   register('recall', Reports.prototype.recall)
   ctx.plugin(Reports)
 }

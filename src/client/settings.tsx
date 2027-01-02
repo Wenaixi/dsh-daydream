@@ -7,7 +7,7 @@ import React, { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import { choices, modeKeys, options, ranges, type Preferences } from '../options.ts'
 import { edit, rebase, safeMode, save, triggerTokens, type Field } from './settings-draft.ts'
 import { openInspector, useCurrentSession, type UseSessions } from './inspector.tsx'
-import { type Client, observe, readReport, useCopy } from './inspect-data.ts'
+import { type Client, observe, readStatus, useCopy } from './inspect-data.ts'
 
 const labels = {
   read: ['读取文件', 'Read files'], glob: ['查找文件', 'Find files'], grep: ['搜索内容', 'Search text'], bash: ['执行命令', 'Run commands'],
@@ -77,6 +77,7 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
   const [pending, setPending] = useState<{ base: Preferences; revision: number; draft: Preferences }>()
   const [status, setStatus] = useState<Awaited<ReturnType<typeof save>> | 'saving' | 'dirty'>()
   const [report, setReport] = useState<{ session: string; state: State }>()
+  const [refresh, setRefresh] = useState(0)
   const session = useCurrentSession(useSessions)
   const state = report?.session === session ? report?.state : undefined
   const policy = state?.policy
@@ -101,10 +102,10 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
   }, [ctx])
   useEffect(() => {
     setReport(undefined)
-    if (session) return observe(signal => readReport(ctx, session, signal), result => {
-      if (result?.state) setReport({ session, state: result.state })
+    if (session) return observe(signal => readStatus(ctx, session, signal), state => {
+      if (state) setReport({ session, state })
     })
-  }, [ctx, session, snapshot.revision])
+  }, [ctx, session, snapshot.revision, refresh])
 
   const draft = pending?.draft ?? snapshot.value ?? {}
   const layer = mode ? draft.modes?.[mode] : draft.defaults
@@ -154,6 +155,7 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
   return <form className="dd-settings" aria-label={t('白日梦设置', 'Daydream settings')} onSubmit={e => { e.preventDefault(); void submit() }}>
     <style>{style}</style>
     <button type="button" onClick={() => openInspector(ctx)}>{t('打开会话检查器', 'Open session inspector')}</button>
+    {session && <button type="button" onClick={()=>setRefresh(value=>value+1)}>{t('刷新状态','Refresh status')}</button>}
     {state ? <details><summary>{t('当前会话', 'Current session')} · {state.preset}</summary>
       {common.map(key => {
         const tool = state.tools?.[key]

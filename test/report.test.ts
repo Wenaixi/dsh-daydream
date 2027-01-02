@@ -113,7 +113,7 @@ test('两万事件的会话打开设置、保存后刷新都不查询历史，�
   api.installReports(ctx,()=>({active,absent:undefined}),()=>undefined)
   await new Promise(setImmediate)
   const service=ctx.get('daydream')
-  const status=()=>service.status ? service.status('s') : service.inspect('s').then(r=>r.state)
+  const status=()=>service.status('s')
   assert.deepEqual(await status(),{active:false})
   active=true
   const after=await status()
