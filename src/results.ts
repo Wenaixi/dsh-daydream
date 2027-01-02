@@ -8,23 +8,36 @@ type Entry = { owner: Owner; session: object; text: string; bytes: number; expir
 export class ResultStore {
   private entries = new Map<string, Entry>()
   private bytes = 0
+  private nextExpiry = Infinity
   private now: () => number
   constructor(now = Date.now) { this.now = now }
 
   save(owner: Owner, text: string, opts: Options, valid: () => boolean, kind = 'text', origin?:Origin, cursor?:string) {
     const limit = opts.cacheMiB * 1024 * 1024
+    if (!text || !limit || !opts.cacheHours || !valid()) return
     const bytes = Buffer.byteLength(text)
-    if (!bytes || bytes > limit || !opts.cacheHours || !valid()) return
+    if (bytes > limit) return
     const now = this.now()
     const previous = cursor ? this.entries.get(cursor) : undefined
     if (cursor && (!previous?.origin || previous.owner !== owner || previous.session !== owner.session ||
         previous.kind !== kind || !previous.valid() || previous.expires <= now)) return
-    for (const [ref, entry] of this.entries) {
-      if (entry.expires <= now || this.bytes + bytes > limit || this.entries.size >= 512) this.drop(ref, entry)
+    if (now >= this.nextExpiry) {
+      this.nextExpiry = Infinity
+      for (const [ref,entry] of this.entries) {
+        if (entry.expires <= now) this.drop(ref,entry)
+        else this.nextExpiry = Math.min(this.nextExpiry,entry.expires)
+      }
+    }
+    while (this.bytes + bytes > limit || this.entries.size >= 512) {
+      const oldest = this.entries.entries().next().value
+      if (!oldest) return
+      this.drop(...oldest)
     }
     const ref = `dd:${randomUUID()}`
+    const expires = previous?.expires ?? now + opts.cacheHours * 3600000
+    this.nextExpiry = Math.min(this.nextExpiry,expires)
     this.entries.set(ref, {owner, session: owner.session, text, bytes, valid, kind,
-      origin: previous?.origin ?? origin, expires: previous?.expires ?? now + opts.cacheHours * 3600000})
+      origin: previous?.origin ?? origin, expires})
     this.bytes += bytes
     return ref
   }
