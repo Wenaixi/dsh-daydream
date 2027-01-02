@@ -31,7 +31,7 @@ if (import.meta.main) {
   const {createScope} = await import('@deepseek-ai/dsh-scope')
   const n = Number(process.env.DD_SAMPLES ?? 30)
   assert.ok(Number.isInteger(n) && n >= 5 && n <= 100)
-  const cleanup = [], samples = [], idle = []
+  const cleanup = [], samples = [], idle = [], batches = []
   const histogram = monitorEventLoopDelay({resolution:20})
   histogram.enable()
   try {
@@ -47,6 +47,19 @@ if (import.meta.main) {
     }
     const events = Array(20000).fill({type:'step/start',data:{}})
     const session = {seq:events.length,inheritedEventCount:0,readEvents:async (from,to)=>events.slice(from,to)}
+    // Windows 的进程 CPU 时钟可能整次都不跳，累计独立批次再除以实际次数。
+    async function batch(name,test,run) {
+      const end = startSample()
+      let calls = 0
+      const start = performance.now()
+      do {
+        await run()
+        calls++
+      } while (calls<n || performance.now()-start<1000)
+      const sample = end()
+      batches.push({name,test,count:agents.length,calls,...sample,
+        cpuUsPerCall:sample.hostCpuUs ? sample.hostCpuUs/calls : null})
+    }
     for (const count of [1,10,50]) {
       while (agents.length<count) {
         const item = {session:{...agent.session,id:`agent-${agents.length}`},status:'idle'}
@@ -73,6 +86,16 @@ if (import.meta.main) {
           await delay(0)
         }
       }
+      histogram.disable()
+      for (const side of sides) {
+        const mounted = side.mount()
+        try {
+          await batch(side.name,'agent/created',()=>ctx.serial('agent/created',{agent:agents.at(-1),source:'new'}))
+          assert.equal(mounted.status(agents.at(-1)).read.active,true)
+          if(count===1) await batch(side.name,'inspect-20000',()=>side.inspectSession(session))
+        } finally { mounted.dispose() }
+      }
+      if(count!==50) histogram.enable()
     }
     for (const side of [{name:'native'},...sides]) {
       const mounted = side.mount?.()
@@ -93,10 +116,11 @@ if (import.meta.main) {
       assert.equal(rows.length,n)
       groups.push({name,test,count,ms:summarize(rows.map(r=>r.ms)),cpuUs:summarize(rows.map(r=>r.hostCpuUs))})
     }
-    const report = {commit:process.env.GITHUB_SHA,baseline:'966ebec',groups,idle,samples,
+    const report = {commit:process.env.GITHUB_SHA,baseline:'966ebec',groups,idle,samples,batches,
       loopP95Ms:histogram.percentile(95)/1e6,loopMaxMs:histogram.max/1e6}
     await writeFile('dist/resources-samples.json',JSON.stringify(report,null,2)+'\n')
     console.table(groups.map(({name,test,count,ms,cpuUs})=>({name,test,count,...ms,cpuUs:cpuUs.median})))
+    console.table(batches.map(({name,test,count,calls,cpuUsPerCall})=>({name,test,count,calls,cpuUsPerCall})))
     console.table(idle.map(({name,oneCorePercent})=>({name,oneCorePercent})))
   } finally {
     histogram.disable()
