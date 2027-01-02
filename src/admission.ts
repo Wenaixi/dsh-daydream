@@ -39,7 +39,8 @@ async function invoke(ctx:Context, source:ToolDefinition, args:unknown, exec:Too
   return result.value
 }
 
-export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factories:Partial<Record<Capability,ToolFactory>>) {
+export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factories:Partial<Record<Capability,ToolFactory>>,
+  requestShell?:()=>void) {
   const registry = ctx.tools
   const agents = ctx.agents
   const states = new Map<Agent,State>()
@@ -76,12 +77,16 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
       const view:View = state.view[key] = {active:false,reason:'unavailable',provider:source?.name ?? ''}
       if (settings[key] === 'off') { view.reason='off'; continue }
       if (!source || !exposed(source)) continue
-      if (!factory) { view.reason='not-ready'; continue }
       if (registry.getRegistration('dd_'+key,agent)) {view.reason='conflict';continue}
       const other = alternatives[key].filter(n=>registry.getRegistration(n,agent))
       if (other.length && settings[key] === 'yield') {view.reason='other';view.provider=other[0];continue}
       if (key === 'bash' ? !Object.hasOwn(source.parameters.properties ?? {},'workdir') || !modules.includes(`@deepseek-ai/dsh-tool-${name}`)
         : source.guidance?.order !== `TOOL_${key.toUpperCase()}`) {view.reason='custom';continue}
+      if (!factory) {
+        view.reason='not-ready'
+        if (key === 'bash') requestShell?.()
+        continue
+      }
       const prior = previous.get(key)
       let active: Active
       if (prior && prior.source === source && prior.factory === factory && JSON.stringify(prior.settings) === JSON.stringify(settings)) active = prior

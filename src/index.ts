@@ -31,7 +31,26 @@ export async function apply(ctx: Context, config: Live) {
   const preset = (agent:Agent) => ctx.get('agentPresets')?.composedPreset(agent.ctx) ?? agent.session.header.agentPreset
   const resolve = (agent:Agent) => options({defaults:config.defaults.get(),modes:config.modes.get()},preset(agent))
   const factories = {read: readTool} as Parameters<typeof mountTools>[2]
-  const binding = mountTools(ctx,resolve,factories)
+  let shell:EngineStatus = {state:'pending',backend:'niubash'}
+  let requested = false
+  let preparing:Promise<string | undefined> | undefined
+  const select = engineSelection(process.platform === 'win32',()=>preparing=resolveNiubash(),(engine,status)=>{
+    shell = status
+    if (!engine && !factories.bash) return
+    if (engine) factories.bash = env => shellTool(env,engine === 'system' ? undefined : engine)
+    else delete factories.bash
+    binding.refresh()
+  },ctx.fiber.signal)
+  function selectShell() {
+    if (!ctx.fiber.signal.aborted) void select(config.defaults.get().shell ?? choices.shell[0])
+  }
+  const binding = mountTools(ctx,resolve,factories,()=>{
+    if (requested) return
+    requested = true
+    // 首次接管判定尚未结束，延后发布以免递归刷新。
+    queueMicrotask(selectShell)
+  })
+  ctx.effect(()=>async()=>{ await preparing?.catch(()=>undefined) })
   let searchReason = 'unsupported'
   const searchBinary = await bundledSearch().catch(error=>{
     searchReason = engineReason(error)
@@ -59,26 +78,15 @@ export async function apply(ctx: Context, config: Live) {
     scope.effect(()=>scope.settings.configure({auto:false},ctx.fiber))
   })
   installPolicy(ctx,resolve)
-  const engines: {shell:EngineStatus;search:EngineStatus} = {
-    shell:{state:'pending',backend:'niubash'},
-    search:searchBinary ? {state:'ready',backend:'dd-search'} : {state:'unavailable',backend:'dd-search',reason:searchReason},
-  }
-  installReports(ctx,agent=>({preset:preset(agent) ?? '', engines, searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
-  const select = engineSelection(process.platform === 'win32',resolveNiubash,(engine,status)=>{
-    engines.shell = status
-    if (!engine && !factories.bash) return
-    if (engine) factories.bash = env => shellTool(env,engine === 'system' ? undefined : engine)
-    else delete factories.bash
-    binding.refresh()
-  },ctx.fiber.signal)
+  const search:EngineStatus = searchBinary ? {state:'ready',backend:'dd-search'} : {state:'unavailable',backend:'dd-search',reason:searchReason}
+  installReports(ctx,agent=>({preset:preset(agent) ?? '', engines:{shell,search}, searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
   function configure() {
-    void select(config.defaults.get().shell ?? choices.shell[0])
+    if (requested) selectShell()
     binding.refresh()
   }
   ctx.on('settings/document-updated', ns=>{ if (ns === name) void configure() })
   ctx.on('agent-preset/selected',binding.refresh)
   ctx.on('internal/update',(next:Live)=>{config=next; return configure()})
-  configure()
 }
 
 export default { name, inject, Config, apply }

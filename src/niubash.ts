@@ -4,10 +4,9 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { payloadRoot } from './payload.ts'
 import { prepare, release } from './niu-runtime.ts'
 
-let pending: Promise<string | undefined> | undefined
+const pending = new Map<string,Promise<string | undefined>>()
 
-async function resolveEngine() {
-  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+async function resolveEngine(home:string) {
   if (!isAbsolute(home)) throw Object.assign(Error('需要绝对缓存路径'),{code:'EACCES'})
   const cache = join(await realpath(home), 'dsh-daydream', 'runtime')
   const rel = relative(await realpath(process.cwd()), cache)
@@ -18,8 +17,13 @@ async function resolveEngine() {
 }
 
 export function resolveNiubash(): Promise<string | undefined> {
-  return pending ??= resolveEngine().catch(error => {
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  const active = pending.get(home)
+  if (active) return active
+  const task = resolveEngine(home).catch(error => {
     if (error.code !== 'ENOENT' && error.code !== 'MODULE_NOT_FOUND') throw error
     return undefined
-  }).finally(() => { pending = undefined })
+  }).finally(() => { pending.delete(home) })
+  pending.set(home,task)
+  return task
 }
