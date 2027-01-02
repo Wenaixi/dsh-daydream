@@ -9,7 +9,7 @@
 [![Search](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml)
 [![Benchmark](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml)
 
-Daydream (白日梦) adds workspace search and batch reads to DeepSeek Harness. The agent can read up to 16 file ranges in one call. In the Web UI, type `/dd` to inspect the current session, follow a running job or check a command's exit status.
+Daydream (白日梦) adds Rust workspace search, batch reads of up to 16 file ranges and bundled Niubash to DeepSeek Harness. Calls and results use DSH's own interface.
 
 ## Installation
 
@@ -17,25 +17,25 @@ Requires DSH `>=0.4.0-rc.2 <=0.4.99` and Node.js `^24.22.3 || >=26.13.1`. The ex
 
 This branch builds [six platform-specific archives](docs/niubash.md). The published 0.1.0 universal archive is not one of them.
 
-Install from npm:
+The published npm version below predates platform packages:
 
 ```sh
 dsh plugin --profile web add dsh-daydream@0.1.0
 ```
 
-Alternatively, download `dsh-daydream-0.1.0.tgz` and `SHA256SUMS` from [GitHub Releases](https://github.com/Wenaixi/dsh-daydream/releases/tag/v0.1.0). Check the archive against `SHA256SUMS` with `Get-FileHash .\dsh-daydream-0.1.0.tgz` in PowerShell or `shasum -a 256 -c SHA256SUMS` on macOS or Linux. If the digest matches, run:
+For this branch, select the standalone archive matching the DSH host. Check its SHA-256 against the same build's `SHA256SUMS`. Example for Windows x64:
 
 ```sh
-dsh plugin --profile web add ./dsh-daydream-0.1.0.tgz
+dsh plugin --profile web add ./dsh-daydream-0.1.0-win32-x64.tgz
 ```
 
-Both channels use the same archive. It includes the Rust search engine for Windows x64, Linux x64 (glibc) and macOS arm64. If no binary matches the platform and architecture or the file fails validation at load time, Daydream uses DSH's ripgrep. There is no need to build Rust locally. The archive includes dependency licenses in `THIRD-PARTY-NOTICES.txt`.
+The unsuffixed `dsh-daydream-0.1.0.tgz` in the test build is the registry entry, not an offline package. It selects one optional platform dependency. Each standalone archive bundles the matching search binary and Niubash. DSH's ripgrep remains available if search verification fails.
 
 Start the profile with `dsh web`, or restart it if it's already running, then refresh the browser. Open a session and try asking:
 
 > Find the files under `src` that mention `createSession`. Show me the definition and one caller, with line numbers. Don't edit anything.
 
-In the plugin manager, open Daydream and expand **Current session** to see which tools are active. **Overview** in `/dd` shows the local search engine, even if the current mode doesn't allow search.
+Open Daydream in the plugin manager to check which tools and engines are active in the current session.
 
 ## Tools and permissions
 
@@ -52,13 +52,11 @@ Search respects project ignores by default. Ask to include ignored files only wh
 
 The platform builds default to bundled Niubash on Windows, Linux (glibc) and macOS. An explicit system preference is preserved. DSH keeps its original tool if the engine is missing or fails verification. Search is independent. Daydream never switches engines to replay a denied, interrupted or timed-out command.
 
-## Settings and session inspector
+## Settings
 
 Set tool preferences globally or override them for a mode. If another plugin handles a tool, choose **Prefer other plugins** or **Leave unchanged** for that tool. The latter turns off Daydream's replacement entirely.
 
 Daydream can ask for review through DSH planning when a request involves a design decision. Early conversation compaction is off by default. Enabling it can trigger a summary model call sooner, but cannot delay DSH's own threshold.
-
-The inspector counts up to 20,000 recent events on the current branch. **Checks** compares recorded command results with checklist items. It does not run tests. **Jobs** lets you read the log tail and request a stop after confirmation, which may also stop child processes.
 
 Search cursors and long command results share an in-memory store (64 MiB, up to 24 hours by default). Set either replay limit to zero to disable it. DSH manages its own logs and overflow files separately.
 

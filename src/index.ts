@@ -12,7 +12,7 @@ import { shellTool } from './shell.ts'
 import { resolveNiubash } from './niubash.ts'
 import { engineReason, engineSelection, type EngineStatus } from './engine.ts'
 import { installPolicy, policyStatus } from './policy.ts'
-import { installReports } from './report.ts'
+import { installStatus } from './status.ts'
 
 const fields = Object.fromEntries([
   ...Object.entries(choices).map(([key, values]) => [key,z.union([...values])] as const),
@@ -79,7 +79,7 @@ export async function apply(ctx: Context, config: Live) {
   })
   installPolicy(ctx,resolve)
   const search:EngineStatus = searchBinary ? {state:'ready',backend:'dd-search'} : {state:'unavailable',backend:'dd-search',reason:searchReason}
-  installReports(ctx,agent=>({preset:preset(agent) ?? '', engines:{shell,search}, searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
+  installStatus(ctx,agent=>({preset:preset(agent) ?? '', engines:{shell,search}, searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}))
   function configure() {
     if (requested) selectShell()
     binding.refresh()

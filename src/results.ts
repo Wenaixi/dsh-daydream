@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Options } from './options.ts'
 
 type Owner = { session: object }
-type Origin = { callId:string; authorize:()=>Promise<boolean> }
+type Origin = ()=>Promise<boolean>
 type Entry = { owner: Owner; session: object; text: string; bytes: number; expires: number; valid: () => boolean; kind: string; origin?:Origin }
 
 export class ResultStore {
@@ -42,10 +42,10 @@ export class ResultStore {
     return ref
   }
 
-  async authorized(owner:Owner, ref:string, kind:string, callId?:string) {
+  async authorized(owner:Owner, ref:string, kind:string) {
     const origin = this.entries.get(ref)?.origin
-    if (!origin || (callId !== undefined && origin.callId !== callId) || this.load(owner,ref,kind) === undefined) return
-    if (!await origin.authorize()) return
+    if (!origin || this.load(owner,ref,kind) === undefined) return
+    if (!await origin()) return
     return this.load(owner,ref,kind)
   }
 

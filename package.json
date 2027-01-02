@@ -1,7 +1,7 @@
 {
   "name": "dsh-daydream",
   "version": "0.1.0",
-  "description": "Rust workspace search, batch reads and session inspection for DeepSeek Harness | 白日梦：DSH 工作区搜索、批量读取与会话检查器",
+  "description": "Rust workspace search, batch reads and bundled Niubash for DeepSeek Harness | 白日梦：DSH 工作区搜索、批量读取与内置 Niubash",
   "license": "MIT",
   "author": "Wenaixi (https://github.com/Wenaixi)",
   "repository": { "type": "git", "url": "git+https://github.com/Wenaixi/dsh-daydream.git" },
@@ -84,9 +84,7 @@
     "@deepseek-ai/dsh-app-boot": "0.4.0-rc.2",
     "@deepseek-ai/dsh-bash-local": "0.4.0-rc.2",
     "@deepseek-ai/dsh-bash-sandbox": "0.4.0-rc.2",
-    "@deepseek-ai/dsh-client-commands": "0.4.0-rc.2",
     "@deepseek-ai/dsh-client-locale": "0.4.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-rc.2",
     "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-rc.2",
     "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.2",
     "@deepseek-ai/dsh-client-ui-settings": "0.4.0-rc.2",

@@ -42,11 +42,8 @@ if (import.meta.main) {
       const {mountTools} = await import(`${root}/admission.ts`)
       const {options} = await import(`${root}/options.ts`)
       const {readTool} = await import(`${root}/read.ts`)
-      const {inspectSession} = await import(`${root}/report.ts`)
-      sides.push({name, mount:()=>mountTools(ctx,()=>options({}),{read:readTool}), inspectSession})
+      sides.push({name, mount:()=>mountTools(ctx,()=>options({}),{read:readTool})})
     }
-    const events = Array(20000).fill({type:'step/start',data:{}})
-    const session = {seq:events.length,inheritedEventCount:0,readEvents:async (from,to)=>events.slice(from,to)}
     // Windows 的进程 CPU 时钟可能整次都不跳，累计独立批次再除以实际次数。
     async function batch(name,test,run) {
       const end = startSample()
@@ -77,12 +74,6 @@ if (import.meta.main) {
             assert.equal(mounted.status(agents.at(-1)).read.active,true)
           } finally { mounted.dispose() }
           assert.ok(!names().includes('dd_read'))
-          if(count===1) {
-            const end = startSample()
-            const report = await side.inspectSession(session)
-            samples.push({name:side.name,test:'inspect-20000',count,round,...end()})
-            assert.equal(report.steps,20000)
-          }
           await delay(0)
         }
       }
@@ -92,7 +83,6 @@ if (import.meta.main) {
         try {
           await batch(side.name,'agent/created',()=>ctx.serial('agent/created',{agent:agents.at(-1),source:'new'}))
           assert.equal(mounted.status(agents.at(-1)).read.active,true)
-          if(count===1) await batch(side.name,'inspect-20000',()=>side.inspectSession(session))
         } finally { mounted.dispose() }
       }
       if(count!==50) histogram.enable()

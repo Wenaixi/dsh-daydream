@@ -36,18 +36,12 @@ def verify(page, profile, output, baseline):
     frames.clear()
     page.on('request', lambda r: paths.append(urlsplit(r.url).path) if '/api/' in r.url else None)
     page.keyboard.type('/dd', delay=100)
-    page.get_by_role('option', name='dd 打开会话检查器', selected=True).wait_for()
-    page.keyboard.press('Enter')
-    panel = page.get_by_role('dialog', name='会话检查器')
-    panel.get_by_text('分支事件').wait_for()
-    assert not editor.inner_text().strip() and not frames
-    assert paths.count('/api/daydream/inspect') == 1
-    assert panel.get_by_text('步骤', exact=True).locator('xpath=following-sibling::dd[1]').inner_text() == '0'
-    for tab, text in [('效率', '直接调用'), ('验收', '暂无待办证据'), ('任务', '当前会话没有任务')]:
-        panel.get_by_role('button', name=tab).click()
-        panel.get_by_text(text, exact=True).wait_for()
+    page.wait_for_load_state('networkidle')
+    assert not page.get_by_role('option', name=re.compile(r'^dd\s')).count()
     page.keyboard.press('Escape')
-    panel.wait_for(state='hidden')
+    page.keyboard.press('Control+a')
+    page.keyboard.press('Backspace')
+    assert not frames
     form = plugins()
     mode = form.locator('[name=mode]')
     mode.locator('option[value=standard]').wait_for(state='attached')
@@ -55,13 +49,27 @@ def verify(page, profile, output, baseline):
         form.screenshot(path=output / 'before.png')
         assert not errors, errors
         return
-    form.locator('summary').filter(has_text='当前会话').click()
-    for tool in ('dd_read', 'dd_glob', 'dd_grep', 'dd_bash'):
-        form.get_by_text(re.compile(tool + '.*已接管')).wait_for()
-    print('标准会话四项工具均显示已接管')
+    assert not form.get_by_text(re.compile('检查器')).count()
+    form.locator('.dd-runtime').get_by_text('Niubash 1.5.10').wait_for()
+    form.locator('.dd-runtime').get_by_text('dd-search').wait_for()
+    assert form.locator('[name=shell]').input_value() == 'niubash'
+    assert not form.locator('.dd-save').count()
+    form.screenshot(path=output / 'settings.png')
+    button('刷新状态').click()
+    form.locator('.dd-runtime').get_by_text('Niubash 1.5.10').wait_for()
+    assert paths.count('/api/daydream/status') >= 2
+    assert not any(path.startswith('/api/daydream/') and path != '/api/daydream/status' for path in paths)
+    form.get_by_text('终端与回看', exact=True).click()
+    wait = form.locator('[name=waitMs]')
+    wait.fill('600001')
     mode.select_option('standard')
     assert form.get_by_text('本模式全部继承').is_visible()
-    mode.select_option(index=0)
+    button('保存更改').click()
+    form.locator('[name=waitMs][aria-invalid=true]:focus').wait_for()
+    assert mode.input_value() == ''
+    assert not any(path.endswith('/settings/mutate') for path in paths)
+    button('放弃草稿').click()
+    form.locator('summary').filter(has_text='搜索与读取').press('Enter')
     form.locator('[name=detail]').select_option('brief')
     form.locator('[name=read]').select_option('off')
     button('保存更改').click()
@@ -70,13 +78,9 @@ def verify(page, profile, output, baseline):
     page.get_by_role('treeitem', name='新会话').first.click()
     form.wait_for(state='hidden')
     assert plugins().locator('[name=detail]').input_value() == 'brief'
-    form.locator('summary').filter(has_text='当前会话').click()
-    form.get_by_text(re.compile('读取文件.*read.*已关闭')).wait_for()
-    form.get_by_text(re.compile('dd_grep.*已接管')).wait_for()
-    button('打开会话检查器').click()
-    panel.get_by_text('分支事件').wait_for()
-    panel.get_by_role('button', name='关闭').click()
-    panel.wait_for(state='hidden')
+    form.get_by_text(re.compile('已关闭')).first.wait_for()
+    assert not page.locator('.dd-inspector').count()
+    assert not any(path.startswith('/api/daydream/') and path != '/api/daydream/status' for path in paths)
     assert not errors, errors
 
 
@@ -143,7 +147,8 @@ def run(root, archive, output, baseline):
         assert port > 1024 and port != 3080
         with sync_playwright() as pw:
             browser = pw.chromium.launch_persistent_context(str(root / 'browser'), executable_path=str(chrome),
-                headless=True, env=env, args=['--disable-background-networking'], locale='zh-CN', service_workers='block')
+                headless=True, env=env, args=['--disable-background-networking'], locale='zh-CN', service_workers='block',
+                viewport={'width': 1440, 'height': 1200})
             try:
                 page = browser.new_page()
                 page.set_default_timeout(15000)
@@ -166,7 +171,7 @@ def run(root, archive, output, baseline):
             with socket.socket() as sock:
                 sock.settimeout(2)
                 assert sock.connect_ex(('127.0.0.1', int(urls[0][1]))) != 0
-    print('DSH', version, '基线截图完成' if baseline else '检查器、设置保存与回读通过', '独立实例已退出')
+    print('DSH', version, '基线截图完成' if baseline else '设置保存与回读通过', '独立实例已退出')
 
 
 if __name__ == '__main__':

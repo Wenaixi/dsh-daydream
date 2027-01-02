@@ -1,6 +1,6 @@
 ---
 name: 缺陷报告
-about: 工具、设置或会话检查器的行为与预期不符
+about: 工具或设置的行为与预期不符
 ---
 
 <!-- 如涉及越权操作或数据泄露，请不要提交公开 Issue，改用 https://github.com/Wenaixi/dsh-daydream/security/advisories/new -->

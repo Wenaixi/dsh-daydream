@@ -144,7 +144,7 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
               return gate.kind === 'allow' && !registry.checkGuards(request)
             }
             const cursor = kind === 'text' ? undefined : (exec.arguments as {cursor?:string}).cursor
-            return store.save(agent,text,settings,live,kind,{callId,authorize},cursor)
+            return store.save(agent,text,settings,live,kind,authorize,cursor)
           },
           load: (exec,ref) => exec.host || exec.agent !== agent ? undefined : store.authorized(agent,ref,kind),
         })
@@ -229,5 +229,5 @@ export function mountTools(ctx:Context, resolve:(agent:Agent)=>Options, factorie
   }
   ctx.effect(()=>dispose)
   refresh()
-  return {dispose, refresh, refreshAgent, status:(agent:Agent)=>states.get(agent)?.view ?? {}, recall:(agent:Agent,ref:string,callId:string)=>store.authorized(agent,ref,'text',callId)}
+  return {dispose, refresh, refreshAgent, status:(agent:Agent)=>states.get(agent)?.view ?? {}}
 }

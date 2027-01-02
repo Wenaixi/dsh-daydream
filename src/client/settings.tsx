@@ -8,8 +8,7 @@ import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { EngineStatus } from '../engine.ts'
 import { choices, modeKeys, options, ranges, type Preferences } from '../options.ts'
 import { changes, edit, issue, loadState, rebase, safeMode, save, triggerTokens, type Field } from './settings-draft.ts'
-import { openInspector, useCurrentSession, type UseSessions } from './inspector.tsx'
-import { type Client, observe, readStatus, useCopy } from './inspect-data.ts'
+import { type Client, observe, readStatus, useCopy, useCurrentSession, type UseSessions } from './status.ts'
 
 const labels = {
   read: ['读取文件', 'Read files'], glob: ['查找文件', 'Find files'], grep: ['搜索内容', 'Search text'], bash: ['执行命令', 'Run commands'],
@@ -51,6 +50,7 @@ const policyEnglish: Record<string, string> = {
   '宿主已处理本步或历史发生变化': 'DSH handled this step or history changed', '已达原生整理线，交由宿主处理': 'DSH threshold reached',
   '未达提前整理线': 'Below the early threshold', '没有稳定且已回答的范围': 'No stable answered range',
   '已提前整理': 'Compacted early', '提前整理失败，未重试': 'Early compaction failed; no retry',
+  '连续失败，已暂停提前整理': 'Repeated failures; early compaction paused',
 }
 
 const style = `
@@ -265,8 +265,7 @@ function Settings({ ctx, form, useSessions }: { ctx: Context; form: ConfigForm<P
   return <form noValidate className="dd-settings" aria-label={t('白日梦设置', 'Daydream settings')} onSubmit={e => { e.preventDefault(); void submit() }}>
     <style>{style}</style>
     <div className="dd-head"><strong>{t('当前会话','Current session')}{state?.preset && ` · ${presetName(state.preset)}`}</strong>
-      <div className="dd-actions"><Button size="sm" onClick={()=>setRefresh(value=>value+1)}>{t('刷新状态','Refresh status')}</Button>
-        <Button size="sm" variant="outline" onClick={() => openInspector(ctx)}>{t('打开会话检查器','Open session inspector')}</Button></div>
+      <Button size="sm" onClick={()=>setRefresh(value=>value+1)}>{t('刷新状态','Refresh status')}</Button>
     </div>
     {!session?<p>{t('打开会话后可查看实际引擎。','Open a session to see active engines.')}</p>:
       state===null?<p className="dd-error">{t('无法读取会话状态，请刷新重试。','Session unavailable. Refresh to retry.')}</p>:null}

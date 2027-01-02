@@ -169,19 +169,20 @@ test('混合预设只在直调层开放 read 而过滤 dd_read 时不得遮掉�
   assert.ok(names().includes('read'))
 })
 
-test('卡片回看绑定调用 id 且原始参数需重新通过当前策略', async t=>{
-  const {ctx,tools,agent}=await fixture(t)
+test('引用续读仍需原始参数重新通过当前策略', async t=>{
+  const {ctx,tools,agent,call}=await fixture(t)
   let ref
-  const binding=mountTools(ctx,()=>options({}),{read:env=>{
+  mountTools(ctx,()=>options({}),{read:env=>{
     const tool=readTool(env)
-    return {...tool,execute:async (args,exec)=>{ref=env.save(exec,'retained');return tool.execute(args,exec)}}
+    return {...tool,execute:async (args,exec)=>{if(!args.ref) ref=env.save(exec,'retained');return tool.execute(args,exec)}}
   }})
   await executeModelToolFixture(ctx,{name:'dd_read',agent,signal:new AbortController().signal,callId:'one',arguments:{file_path:'中文 sample.txt'}})
   assert.ok(ref)
-  assert.equal(await binding.recall(agent,ref,'two'),undefined)
-  assert.equal(await binding.recall(agent,ref,'one'),'retained')
+  assert.match((await call('dd_read',{ref})).content[0].text,/retained/)
   tools.guard(e=> e.name==='read' && e.arguments.file_path==='中文 sample.txt' ? 'revoked' : undefined)
-  assert.equal(await binding.recall(agent,ref,'one'),undefined)
+  const denied=await call('dd_read',{ref})
+  assert.equal(denied.isError,true)
+  assert.doesNotMatch(JSON.stringify(denied),/retained/)
 })
 
 test('第二次续页后仍按第一次搜索的目录复核权限',async t=>{
