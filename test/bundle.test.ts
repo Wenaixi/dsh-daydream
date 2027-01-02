@@ -11,6 +11,15 @@ import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 
 const require = createRequire(import.meta.url)
 const manifest = require('../package.json')
+test('宿主服务实际解析到目标 DSH 版本并共享 Cordis', () => {
+  const version = process.env.DD_HOST_VERSION ?? '0.4.0-rc.2'
+  for (const name of ['app-boot','agent','tools','tool-registry-ptc','compaction-basic','client-ui-settings']) {
+    const file = require.resolve(`@deepseek-ai/dsh-${name}/package.json`)
+    assert.equal(require(file).version, version, name)
+    assert.equal(createRequire(file).resolve('@deepseek-ai/cordis'),require.resolve('@deepseek-ai/cordis'),name)
+  }
+})
+
 test('客户端产物只使用声明的宿主模块，可直接激活', async () => {
   assert.ok(manifest.files.includes('lib/client.js') && manifest.files.includes('lib/index.js'))
   assert.ok(!manifest.files.includes('lib'))
@@ -54,5 +63,10 @@ test('成品通过 Cordis 加载、配置热更新和无痕卸载', async t => {
   await new Promise(setImmediate)
   assert.ok(names().includes('dd_read'))
   await fiber.dispose()
+  assert.deepEqual(names(),before)
+  const reloaded = ctx.plugin(plugin,{defaults:{},modes:{}})
+  await reloaded.await()
+  assert.equal(names().filter(name=>name==='dd_read').length,1)
+  await reloaded.dispose()
   assert.deepEqual(names(),before)
 })

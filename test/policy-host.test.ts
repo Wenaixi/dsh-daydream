@@ -49,6 +49,7 @@ for (const mode of ['native', 'ptc'] as const) test(`${mode} 真实回合：提�
     assert.ok(pressure > 6553 && pressure < 57344, String(pressure))
     await send('评估迁移方案的可行性')
     const events = await agent.session.readEvents()
+    assert.ok(events.filter(e => e.type === 'compaction/end').length <= 1)
     assert.equal(events.filter(e => e.type === 'compaction/end' && !e.data.error).length, id === 'early' ? 1 : 0,
       JSON.stringify(policyStatus(agent)))
     assert.equal(agent.session.deriveMessages().some(m => m.content.some(b => b.type === 'text' && b.text.startsWith('abc '))), id !== 'early')

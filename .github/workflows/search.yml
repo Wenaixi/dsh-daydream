@@ -26,16 +26,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - if: runner.os == 'Linux'
-        run: cargo fmt --manifest-path native/Cargo.toml --check
-      - run: cargo test --release --locked --manifest-path native/Cargo.toml
-      - if: runner.os == 'Linux'
-        run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test --test-name-pattern="宿主服务实际解析" test/bundle.test.ts
+      - if: runner.os == 'Linux'
+        run: cargo fmt --manifest-path native/Cargo.toml --check
+      - run: cargo test --release --locked --manifest-path native/Cargo.toml
+      - if: runner.os == 'Linux'
+        run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
       - run: npm run build
       - name: Full regression including fallback
         if: runner.os == 'Linux'
