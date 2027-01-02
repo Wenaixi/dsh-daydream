@@ -20,9 +20,6 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
-    "lib/linux-x64/dd-search",
-    "lib/darwin-arm64/dd-search",
-    "lib/win32-x64/dd-search.exe",
     "cordis.patch.yml",
     "LICENSE",
     "THIRD-PARTY-NOTICES.txt",
@@ -33,6 +30,7 @@
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "docs/usage.md",
+    "docs/niubash.md",
     "docs/search.md",
     "docs/benchmark.md",
     "docs/shell-benchmark.md",

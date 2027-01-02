@@ -13,6 +13,7 @@ import { mountTools } from '../src/admission.ts'
 import { options } from '../src/options.ts'
 import { globTool, grepTool } from '../src/search.ts'
 import { startSample, summarize } from './bench-resources.mjs'
+import { release } from '../src/niu-runtime.ts'
 
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const home=await mkdtemp(join(await realpath(tmpdir()),'dd-ci-'))
@@ -21,23 +22,27 @@ const cleanup=[]
 try {
   Object.assign(process.env,{HOME:home,USERPROFILE:home,DSH_HOME:home})
   const pkg=JSON.parse(await readFile('package.json','utf8'))
-  const file=`dist/${pkg.name}-${pkg.version}.tgz`
+  const target=`${process.platform}-${process.arch}`
+  const file=`dist/${pkg.name}-${pkg.version}-${target}.tgz`
+  const exe=process.platform==='win32'?'dd-search.exe':'dd-search'
   const entries=[]
   await list({file,strict:true,onentry(entry){
     assert.equal(entry.type,'File')
     entries.push(entry.path)
   }})
-  assert.deepEqual(entries.sort(),['package.json',...pkg.files].map(p=>`package/${p}`).sort())
+  assert.deepEqual(entries.sort(),['package.json',...pkg.files,`payload/${exe}`,`payload/${release(target).name}.tar.gz`].map(p=>`package/${p}`).sort())
   const installed=join(stage,'node_modules',pkg.name)
   const packed=JSON.parse(await readFile(join(installed,'package.json'),'utf8'))
   assert.equal(packed.name,'dsh-daydream')
   assert.equal(packed.version,pkg.version)
   assert.equal(packed.license,'MIT')
   assert.ok(!packed.private && !pkg.files.some(p=>p.startsWith('runtime/')))
-  for(const script of ['preinstall','install','postinstall','prepare']) assert.ok(!packed.scripts[script])
+  assert.equal(packed.optionalDependencies,undefined)
+  assert.deepEqual(packed.os,[process.platform])
+  assert.deepEqual(packed.cpu,[process.arch])
+  for(const script of ['preinstall','install','postinstall','prepare']) assert.ok(!packed.scripts?.[script])
   const dir=join(installed,'lib')
-  const exe=process.platform==='win32'?'dd-search.exe':'dd-search'
-  const executable=join(dir,`${process.platform}-${process.arch}`,exe)
+  const executable=join(installed,'payload',exe)
   const plugin=(await import(pathToFileURL(join(dir,'index.js')).href)).default
   const t={after:fn=>cleanup.push(fn)}
   const host=await fixture(t)

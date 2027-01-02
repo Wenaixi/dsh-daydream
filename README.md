@@ -15,6 +15,8 @@ Daydream (白日梦) adds workspace search and batch reads to DeepSeek Harness. 
 
 Requires DSH `>=0.4.0-rc.2 <=0.4.99` and Node.js `^24.22.3 || >=26.13.1`. The examples use the `web` profile. Substitute the profile you use with DSH.
 
+This branch builds [six platform-specific archives](docs/niubash.md). The published 0.1.0 universal archive is not one of them.
+
 Install from npm:
 
 ```sh

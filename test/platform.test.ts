@@ -5,6 +5,16 @@ import manifest from '../package.json' with {type:'json'}
 
 const targets = ['win32-x64','win32-arm64','linux-x64','linux-arm64','darwin-x64','darwin-arm64']
 
+test('把异平台或截断程序改名也不能通过校验',async()=>{
+  const {checkBinary}=await import('../scripts/verify-binary.mjs')
+  const elf=Buffer.alloc(64)
+  elf.write('7f454c460201','hex')
+  elf.writeUInt16LE(62,18)
+  checkBinary(elf,'linux-x64')
+  for(const target of targets.slice(0,2).concat(targets.slice(3))) assert.throws(()=>checkBinary(elf,target))
+  assert.throws(()=>checkBinary(elf.subarray(0,8),'linux-x64'))
+})
+
 test('统一入口不夹带任何平台的本地文件',()=>{
   assert.deepEqual(manifest.files.filter(path=>path.startsWith('lib/')),['lib/index.js','lib/client.js'])
   assert.ok(!manifest.files.some(path=>/^(?:runtime|payload)(?:\/|$)/.test(path)))

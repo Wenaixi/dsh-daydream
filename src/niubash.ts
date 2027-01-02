@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { payloadRoot } from './payload.ts'
 import { prepare, release } from './niu-runtime.ts'
 
 let pending: Promise<string | undefined> | undefined
@@ -13,7 +13,7 @@ async function resolveEngine() {
   const rel = relative(await realpath(process.cwd()), cache)
   if (!isAbsolute(rel) && !rel.startsWith('..' + sep)) return
   const spec = release(`${process.platform}-${process.arch}`)
-  const archive = fileURLToPath(new URL(`../runtime/${spec.name}.tar.gz`, import.meta.url))
+  const archive = join(payloadRoot(), `${spec.name}.tar.gz`)
   return prepare(cache, archive, spec)
 }
 

@@ -1,7 +1,7 @@
 import { hash } from 'node:crypto'
 import { access, constants, lstat, readFile, realpath } from 'node:fs/promises'
-import { isAbsolute, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { isAbsolute, join, relative } from 'node:path'
+import { payloadRoot } from './payload.ts'
 import { GLOB_VCS_EXCLUDES, SEARCH_GRACE_MS } from '@deepseek-ai/dsh-tool-fs-search'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ToolEnv } from './contracts.ts'
@@ -14,7 +14,7 @@ export async function bundledSearch() {
   const target = `${process.platform}-${process.arch}`
   const pin = typeof __DD_SEARCH__ === 'undefined' ? undefined : __DD_SEARCH__[target]
   if (!pin) return
-  const file = fileURLToPath(new URL(`./${pin.name}`, import.meta.url))
+  const file = join(payloadRoot(),pin.name)
   const info = await lstat(file)
   if (!info.isFile() || info.size > 32 * 1024 * 1024 || relative(file,await realpath(file))) throw Error('搜索引擎路径异常')
   await access(file, constants.X_OK)

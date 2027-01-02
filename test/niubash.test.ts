@@ -34,7 +34,7 @@ test('没有随包引擎时不使用工作区同名文件或环境覆盖', async
   const pkg = await mkdtemp(join(import.meta.dirname, '../dist/niubash/test-'))
   t.after(() => rm(pkg, { recursive: true, force: true }))
   await mkdir(join(pkg, 'src'))
-  for (const name of ['niubash.ts', 'niu-runtime.ts']) {
+  for (const name of ['niubash.ts', 'niu-runtime.ts', 'payload.ts']) {
     await copyFile(new URL('../src/' + name, import.meta.url), join(pkg, 'src', name))
   }
   const entry = pathToFileURL(join(pkg, 'src/niubash.ts'))

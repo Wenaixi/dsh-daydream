@@ -6,15 +6,17 @@ import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { extract } from 'tar'
 
-// 官方 v1.5.8 归档 SHA-256 和独立核对的解包树 SHA-256。
+// 官方版本化归档 SHA-256 和独立核对的解包树 SHA-256。
+export const niuVersion = '1.5.10'
 const pins = new Map([
-  ['win32-x64', ['win-x64', '256bd2f3a3f2ce9c6abfd2fa85f099ec02ac3bc17cfa4bc2ad7a0c50cedbac61', '9257e2e46f4047fb9e618bb79e8066d195215920fff0ae90858b76d61a8cf70f']],
-  ['win32-arm64', ['win-arm64', 'c6cb6dc7eaffb7cfed35116b940387dd956b22f1f7e9f99206493ce5dfb07531', 'fe14881c19233ae7f645d07fec5cbc2cd7ac1e441bf5f57c59fd631623f8233f']],
-  ['linux-x64', ['linux-x86_64', 'd207b7c342011929c0a58736779b851ab431e125ca91ac0736a14aaafd1d1cfd', '5741634a3e023d92d003304142e4a44f6a7e11b7f20441c64134cc4042405fb9']],
-  ['linux-arm64', ['linux-aarch64', '80b1c00102c0c3b44055b9c2b496fc110f46bbc286690babd324d75af4ce3f93', '1fcf011a7d73389c8971528dd72a42b7981b22c22ef999ef858f94406c7a5660']],
-  ['darwin-x64', ['macos-x86_64', '884a519680964ffe51fcfdcc99688634930a36d766686a9c4559b487c7be4b10', '4ea14fca0d002b096afa09310ba1373fba26eddb6be31d88d2b65c513dbdc41c']],
-  ['darwin-arm64', ['macos-aarch64', '7477c17aa4458a998c9de7a2979894d0eca897ade94ff0c6c9b3e7266b7e0232', 'b31cd7d6caf662bf655f96b20578f50bd8693619b3b4add8f74f35e2b4779e11']],
+  ['win32-x64', ['win-x64','90b141b1215ba9ed831f2728dd9ceb7c72fb815c8ef932afc8e8573dc08e2c74','f18b48be3309b1ac0a66a13be3befb4b7da90b8c283edc1275f989a0f0c1384a']],
+  ['win32-arm64', ['win-arm64','6e10c9f456c6dc1dd4a1edc832147262d9e3cce9858e948f5b76280beaefe766','c2dc109aa7c1d9ef278931ae2e3717c3e7708ebe37fddd7128d7c2ab35674b2a']],
+  ['linux-x64', ['linux-x86_64','f69194a180f05481b415c8406f80c775e6987f0440239f4479edecff733c32e1','9644178afe05158736b84231d2eba99f749309911228a25334ce22260c07c22b']],
+  ['linux-arm64', ['linux-aarch64','f16b2e43e8b8fb5b0c6574cfc7137e6f95286fd5f24ed2089362fac02c40f0bc','673c0ca533cc7d0c18c50c172bfc1c5f1527e33b4ae8734a1848e54d641953d7']],
+  ['darwin-x64', ['macos-x86_64','a64dd2d3f910c9695994a6b3be8c2d74c1b4b83f79f5d67b86590af266f911a8','cca831a12a3e8ecc396b1b514eb831978f8549ca6c3fb81ab292f5a3e387fe38']],
+  ['darwin-arm64', ['macos-aarch64','88544a87022ec3c34304983270d30622d98cd96e130741b8abf92283f640dad3','f24fafab082947640ea598a3591b7a980cbb507f68f12b0f0c6cb8802cc545f2']],
 ])
+export const targets = [...pins.keys()]
 
 type Spec = { name: string; bin: string; digest: string; tree: string }
 
@@ -22,7 +24,7 @@ export function release(platform: string): Spec {
   const pin = pins.get(platform)
   if (!pin) throw new Error('不支持的 Niubash 平台')
   const [suffix, digest, tree] = pin
-  return { name: `niubash-v1.5.8-${suffix}`, bin: suffix.startsWith('win-') ? 'niu.exe' : 'niu', digest, tree }
+  return { name: `niubash-v${niuVersion}-${suffix}`, bin: suffix.startsWith('win-') ? 'niu.exe' : 'niu', digest, tree }
 }
 
 async function verify(dir: string, spec: Spec) {

@@ -155,8 +155,11 @@ async function download(repo, version, asset, sha256) {
 async function windowsPeers() {
   const ops = await download('T-Auto/dsh-ops', '0.5.14', 'dsh-ops-0.5.14.tgz',
     'd55a6e3c0438f6bcbfa67107681ee7e8c883dcd765a2fe962428ebd5bd0ab8bf')
-  const { release, prepare } = await import('../src/niu-runtime.ts')
-  const spec = release(platform)
+  const { prepare } = await import('../src/niu-runtime.ts')
+  // 对照组只核验 OPS 原有引擎，不能借用 Daydream 的新版本。
+  const spec = {name:'niubash-v1.5.8-win-x64',bin:'niu.exe',
+    digest:'256bd2f3a3f2ce9c6abfd2fa85f099ec02ac3bc17cfa4bc2ad7a0c50cedbac61',
+    tree:'9257e2e46f4047fb9e618bb79e8066d195215920fff0ae90858b76d61a8cf70f'}
   const stage = join(home, 'ops')
   const archive = `package/runtime/win32-x64/niubash/${spec.name}.tar.gz`
   await mkdir(stage)
