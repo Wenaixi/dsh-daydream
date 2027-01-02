@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as settings from '../src/client/settings-draft.ts'
 import { edit, rebase, save, triggerTokens, valid } from '../src/client/settings-draft.ts'
 import type { Preferences } from '../src/options.ts'
 
@@ -42,11 +43,45 @@ test('最后一个例外恢复后不留空项；改为与全局相同的值也�
 
 test('冲突、断线和回读不一致均不报告成功，不破坏原草稿', async () => {
   const draft = edit(base, 'custom', 'grep', 'off')
-  for (const mutate of [async () => false, async () => true, async () => { throw Error('offline') }]) {
-    const result = await save({ mutate, getSnapshot: () => ({ value: base, revision: 10, status: 'ready', writable: true, user: base, base: {} }) }, base, 8, draft)
-    assert.notEqual(result, 'saved')
+  for (const expected of ['conflict', 'failed', 'mismatch']) {
+    let writes = 0
+    const result = await save({
+      async mutate() {
+        writes++
+        if (expected === 'failed') throw Error('offline')
+        return expected === 'mismatch'
+      },
+      getSnapshot: () => ({ value: base, revision: writes ? 10 : 8, status: 'ready', writable: true, user: base, base: {} }),
+    }, base, 8, draft)
+    assert.equal(writes, 1)
+    assert.equal(result, expected)
     assert.equal(draft.modes?.custom.grep, 'off')
   }
+})
+
+test('刷新失败或新版未解码时，即使表单仍为 ready 也不能写入', async () => {
+  const snapshot = { value: base, revision: 8, status: 'ready', writable: true, user: base, base: {} } as const
+  let writes = 0
+  const form = { getSnapshot: () => snapshot, mutate: async () => { writes++; return true } }
+  const row = { ns: 'dsh-daydream', revision: 8, value: base }
+  const view = { namespaces: [row], writable: true, hasDocument: true }
+  const mirror = { status: 'ready', error: null, view }
+  for (const state of [{ ...mirror, error: 'offline' }, { ...mirror, view: { ...view, namespaces: [] } },
+    { ...mirror, view: { ...view, namespaces: [{ ...row, value: { modes: null } }] } }]) {
+    const result = await save(form, base, 8, edit(base, '', 'ratio', 60), {}, { getSnapshot: () => state })
+    assert.equal(result, 'failed')
+  }
+  assert.equal(writes, 0)
+  assert.equal(settings.loadState(snapshot, mirror), 'ready')
+})
+
+test('跨范围保留错误位置，继承的保留量指向全局，模式覆盖指向模式', () => {
+  const draft = edit(edit(base, '', 'waitMs', 600001), 'custom', 'retainTokens', 500001)
+  assert.deepEqual(settings.issue(draft), { mode: '', key: 'waitMs', reason: 'range' })
+  assert.deepEqual(settings.issue(edit(draft, '', 'waitMs', 0)), { mode: 'custom', key: 'retainTokens', reason: 'range' })
+  const runtime = { preset: 'custom', contextWindow: 1000 }
+  assert.deepEqual(settings.issue(edit(base, '', 'retainTokens', 800), runtime), { mode: '', key: 'retainTokens', reason: 'threshold' })
+  assert.deepEqual(settings.issue(edit(base, 'custom', 'retainTokens', 800), runtime), { mode: 'custom', key: 'retainTokens', reason: 'threshold' })
 })
 
 test('拒绝越界、缺失、非法模式字段与大于等于触发量的保留值', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { build } from 'esbuild'
 
-test('宿主提供配置时按包名注册，撤销注入时移除设置入口', async () => {
+test('首次读取失败仍有设置入口，撤销注入时移除', async () => {
   const result = await build({
     entryPoints: ['src/client/settings.tsx'], bundle: true, write: false, format: 'cjs',
     external: ['@deepseek-ai/dsh-client-ui-primitives'],
@@ -22,7 +22,8 @@ test('宿主提供配置时按包名注册，撤销注入时移除设置入口',
     },
     effect(start: () => () => void) { dispose = start() },
     configForms: {
-      whileServed(names: string[], register: () => () => void) { if (names.includes('dsh-daydream')) return register() },
+      whileServed() { return () => {} },
+      describe() { return { getSnapshot: () => ({ status: 'idle', error: 'offline' }) } },
       get(name: string) { assert.equal(name, 'dsh-daydream'); return {} },
     },
     slots: { register(slot: { name: string; key: string }, component: unknown) {
