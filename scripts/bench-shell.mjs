@@ -6,6 +6,8 @@ import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extract } from 'tar'
 import { startSample, summarize } from './bench-resources.mjs'
+import { resolveNiubash } from '../src/niubash.ts'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const env = process.env
 assert.ok(env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted' && env.GITHUB_STEP_SUMMARY,
@@ -26,7 +28,14 @@ function verify(test, result, side) {
   const tool = !!side.call
   if (tool) {
     assert.equal(result.isError, false, JSON.stringify(result.error))
-    assert.deepEqual(side.starts.splice(0), [['bash', '-c', test.bash]])
+    const launched=side.starts.splice(0)
+    assert.equal(launched.length,1)
+    const argv=launched[0]
+    if(side.name==='dd_bash') {
+      if(windows) assert.deepEqual(argv,[side.niu,'-c',test.bash])
+      else assert.ok(argv.at(-1).includes(`exec '${side.niu}' -c`))
+    } else if(windows) assert.equal(argv[0],side.ctx.shell.program.executable)
+    else assert.deepEqual(argv,['bash','-c',test.bash])
     assert.equal(result.value.kind, 'foreground')
     assert.equal(result.value.timedOut, false)
     assert.equal(result.value.aborted, false)
@@ -81,29 +90,43 @@ async function measure(layer, sides) {
 const home = await mkdtemp(join(await realpath(tmpdir()), 'dd-shell-'))
 const cwd = join(home, 'workspace')
 const cleanup = []
-async function tools() {
+async function tools(niu) {
   const { fixture } = await import('../test/host-fixture.ts')
   const { LocalSubprocessRuntime } = await import('@deepseek-ai/dsh-subprocess-local')
   const { LocalBashExecutor } = await import('@deepseek-ai/dsh-bash-local')
   const shellEnv = await import('@deepseek-ai/dsh-shell-env')
-  const bash = await import('@deepseek-ai/dsh-tool-bash')
+  const { SandboxPwshExecutor } = await import('@deepseek-ai/dsh-pwsh-sandbox')
+  const { LocalJobRegistry } = await import('@deepseek-ai/dsh-jobs-local')
+  const original=windows?'pwsh':'bash'
+  const shellTool = await import(`@deepseek-ai/dsh-tool-${original}`)
   const { default: plugin } = await import('../lib/index.js')
   const sides = []
-  for (const name of ['bash', 'dd_bash']) {
+  for (const name of [original, 'dd_bash']) {
     const { ctx, agent, preset, call, names } = await fixture({ after: fn => cleanup.push(fn) }, 'native', cwd)
     agent.id = agent.session.header.id = agent.session.id
     const starts = []
     class Recorded extends LocalSubprocessRuntime {
       spawn(spec) { starts.push([...spec.argv]); return super.spawn(spec) }
     }
+    const mode='danger-full-access'
+    ctx.provide('sandboxPolicy',{defaultMode:mode,resolve:()=>({mode,root:cwd})})
+    ctx.provide('sandbox',{confine(){assert.fail('意外的沙箱请求')}})
     await ctx.plugin(Recorded).await()
-    await ctx.plugin(LocalBashExecutor, { cwd }).await()
+    await ctx.plugin(LocalJobRegistry).await()
+    ctx.jobs.attachController('bench')
+    await ctx.plugin(windows?SandboxPwshExecutor:LocalBashExecutor, { cwd }).await()
     await ctx.plugin(shellEnv).await()
-    await preset.ctx.plugin(bash).await()
-    ctx.get('agentPresets').inspectCompositions()[0].modules.push({ moduleName: '@deepseek-ai/dsh-tool-bash' })
-    if (name === 'dd_bash') await ctx.plugin(plugin, { defaults: {}, modes: {} }).await()
+    await preset.ctx.plugin(shellTool).await()
+    ctx.get('agentPresets').inspectCompositions()[0].modules.push({ moduleName: `@deepseek-ai/dsh-tool-${original}` })
+    if (name === 'dd_bash') {
+      const end=startSample()
+      await ctx.plugin(plugin, { defaults: {}, modes: {} }).await()
+      const until=Date.now()+30000
+      while(!names().includes(name) && Date.now()<until) await delay(10)
+      notes.push(`已缓存引擎至接管就绪（含校验）：${end().ms.toFixed(2)} ms`)
+    }
     assert.ok(names().includes(name))
-    sides.push({ name, starts, ctx, call, run: test => call(name, { command: test.bash, description: '终端对照', timeoutMs: 30000 }) })
+    sides.push({ name, starts, ctx, call, niu, run: test => call(name, { command: name==='pwsh'?test.ps:test.bash, description: '终端对照', timeoutMs: 30000 }) })
   }
   await measure('工具', sides)
   const dd = sides[1]
@@ -111,13 +134,13 @@ async function tools() {
   assert.equal(recalled.isError, false)
   assert.deepEqual(recalled.value.files[0].lines, [{ number: 301, text: 'error: expected failure' }])
   for (const side of sides) {
-    side.ctx.on('tools/pre-execute', (e, next) => e.name === 'bash' ? { kind: 'deny', reason: 'bench-denied' } : next())
+    side.ctx.on('tools/pre-execute', (e, next) => e.name === original ? { kind: 'deny', reason: 'bench-denied' } : next())
     const denied = await side.run(cases[0])
     assert.equal(denied.isError, true)
     assert.match(JSON.stringify(denied), /bench-denied/)
     assert.deepEqual(side.starts, [])
   }
-  notes.push('工具边界通过：每次启动一次 Bash，回读第 301 行与原名拒绝均零启动。')
+  notes.push('工具边界通过：每次启动一次，回读第 301 行与原名拒绝均零启动。')
 }
 
 // 第三方进程只继承运行所需的路径，不传 Actions 令牌、环境文件和宿主配置。
@@ -185,12 +208,16 @@ try {
   register('pwsh', 'pwsh', /PowerShell \d+\.\d+\.\d+/, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'])
   if (platform === 'win32-x64') await windowsPeers()
   else notes.push('OPS / Flash 内置 Windows x64 终端：N/A，平台不匹配。')
-  if (windows) notes.push('DSH Bash / dd_bash 工具：N/A，Windows 发行包不带 Niubash；独立程序不是插件。')
-  else if (versions.Bash) await tools()
-  else notes.push('DSH Bash / dd_bash 工具：N/A，系统 Bash 不可用。')
+  const end=startSample()
+  const niu=await resolveNiubash()
+  const preparation=end()
+  assert.ok(niu,'当前平台 Niubash 未就绪')
+  notes.push(`首次校验与解包：${preparation.ms.toFixed(2)} ms`)
+  register('Daydream / Niubash',niu,/\b1\.5\.10\b/)
+  await tools(niu)
   assert.ok(processes.length > 0)
   await measure('进程', processes)
-  const meta = { platform, os: release(), node: process.version, commit: env.GITHUB_SHA, n, versions, archives, notes }
+  const meta = { platform, os: release(), node: process.version, commit: env.GITHUB_SHA, n, versions, archives, notes, preparation }
   const report = [`## 终端对照 · ${platform}`, '', `Node ${meta.node}，每项首样本另列，后续 ${n} 次轮换。只比较同层同用例；进程每次新建。`, '',
     ...table, '', ...Object.entries(versions).map(([name, version]) => `- ${name}：${version}`), ...notes.map(note => `- ${note}`), ''].join('\n')
   await writeFile('dist/shell-samples.json', JSON.stringify({ ...meta, samples }, null, 2) + '\n')

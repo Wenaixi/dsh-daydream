@@ -56,4 +56,4 @@ export async function stageRuntime(target, output, fetchOfficial=true) {
   } finally { await rm(stage,{recursive:true,force:true}) }
 }
 
-if(import.meta.main) await stageRuntime(process.argv[2] ?? `${process.platform}-${process.arch}`,'lib',process.argv.includes('--fetch'))
+if(import.meta.main) await stageRuntime(process.argv.slice(2).find(arg=>!arg.startsWith('-')) ?? `${process.platform}-${process.arch}`,'lib',process.argv.includes('--fetch'))

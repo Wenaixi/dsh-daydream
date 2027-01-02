@@ -41,6 +41,9 @@ jobs:
       - run: cargo test --release --locked --manifest-path native/Cargo.toml
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
+      - name: Stage only this target's portable runtime
+        if: inputs.suite != 'search'
+        run: node scripts/pack-runtime.mjs --fetch
       - run: node --test test/boundaries.test.ts test/search-worker.test.ts test/ptc-host.test.ts
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
