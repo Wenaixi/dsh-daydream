@@ -94,7 +94,9 @@ async function page(env: ToolEnv, exec: ToolRunContext, data: Result, limit: num
     exec.signal.throwIfAborted()
     if (!row.context || !env.preview || await env.preview(row.path,row.line,exec)) visible.push(row)
   }
-  return { ...meta, matches: visible }
+  exec.signal.throwIfAborted()
+  if (!env.allowed('grep', exec)) throw Error('搜索权限已撤销')
+  return { ...meta, matches: env.allowed('read', exec) ? visible : visible.filter(row => !row.context) }
 }
 
 function windowed(path: string, line: number, text: string, offset: number | undefined): Match {
@@ -117,6 +119,8 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
     if (Object.keys(q).length !== 1) invalid('cursor 必须单独传入')
     check(q.cursor, 128)
     const text = await env.load(exec, q.cursor)
+    exec.signal.throwIfAborted()
+    if (!env.allowed(tool, exec)) throw Error('搜索权限已撤销')
     if (!text) invalid('快照已失效，请重新查询')
     return page(env, exec, JSON.parse(text), limit)
   }

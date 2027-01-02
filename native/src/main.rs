@@ -404,7 +404,7 @@ fn main() -> io::Result<()> {
         if size == 0 {
             return Ok(());
         }
-        if size as u64 > MAX_INPUT + 1 {
+        if size as u64 > MAX_INPUT + u64::from(input.ends_with(b"\n")) {
             return Err(io::Error::other("request too large"));
         }
         let answer = serde_json::from_slice(&input)
