@@ -31,7 +31,7 @@ jobs:
           node-version: '26'
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test --test-name-pattern="宿主服务实际解析" test/bundle.test.ts
+      - run: node --test --test-name-pattern="宿主服务实际解析|实际宿主版本判断" test/bundle.test.ts
       - if: runner.os == 'Linux'
         run: cargo fmt --manifest-path native/Cargo.toml --check
       - run: cargo test --release --locked --manifest-path native/Cargo.toml

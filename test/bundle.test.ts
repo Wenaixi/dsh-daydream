@@ -12,7 +12,7 @@ import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 const require = createRequire(import.meta.url)
 const manifest = require('../package.json')
 test('宿主服务实际解析到目标 DSH 版本并共享 Cordis', () => {
-  const version = process.env.DD_HOST_VERSION ?? '0.4.0-rc.2'
+  const version = '0.4.0-rc.2'
   for (const name of ['app-boot','agent','tools','tool-registry-ptc','compaction-basic','client-ui-settings']) {
     const file = require.resolve(`@deepseek-ai/dsh-${name}/package.json`)
     assert.equal(require(file).version, version, name)
@@ -37,9 +37,9 @@ test('客户端产物只使用声明的宿主模块，可直接激活', async ()
   assert.equal(typeof client.default.apply,'function')
 })
 
-test('实际宿主版本判断拒绝旧线、跨线，接纳 rc.1 与 rc.2', () => {
-  for (const version of ['0.4.0-rc.1','0.4.0-rc.2','0.4.0','0.4.99']) assert.equal(evaluatePluginCompatibility(manifest,{},version),undefined)
-  for (const version of ['0.3.99','0.4.0-alpha.3','0.5.0-alpha.1','0.5.0']) assert.ok(evaluatePluginCompatibility(manifest,{},version))
+test('实际宿主版本判断拒绝 rc.1 及更旧版本和跨线版本', () => {
+  for (const version of ['0.4.0-rc.2','0.4.0','0.4.99']) assert.equal(evaluatePluginCompatibility(manifest,{},version),undefined)
+  for (const version of ['0.4.0-rc.1','0.3.99','0.4.0-alpha.3','0.5.0-alpha.1','0.5.0']) assert.ok(evaluatePluginCompatibility(manifest,{},version),`应拒绝 DSH ${version}`)
 })
 
 test('成品通过 Cordis 加载、配置热更新和无痕卸载', async t => {
