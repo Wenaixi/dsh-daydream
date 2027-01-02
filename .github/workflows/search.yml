@@ -68,7 +68,7 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           path: lib
       - run: npm ci --ignore-scripts --no-audit --no-fund
@@ -103,7 +103,7 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: daydream-universal
           path: dist
