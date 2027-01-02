@@ -53,7 +53,7 @@ export function rebase(base: Preferences, draft: Preferences, latest: Preference
   return result
 }
 
-function changes(base: Preferences, draft: Preferences) {
+export function changes(base: Preferences, draft: Preferences) {
   const ops: SettingsPathOpView[] = []
   function compare(path: string[], before: Layer = {}, after: Layer = {}) {
     for (const key of changedKeys(before, after)) {
@@ -76,6 +76,9 @@ export async function save(form: Pick<ConfigForm<Preferences>, 'mutate' | 'getSn
   const ops = changes(base, draft)
   if (!ops.length) return 'unchanged'
   try {
+    const current = form.getSnapshot()
+    if (current.status !== 'ready' || !current.writable || !current.value) return 'failed'
+    if (current.revision !== revision || changes(base,current.value).length) return 'conflict'
     const accepted = await form.mutate(ops, revision)
     const latest = form.getSnapshot()
     if (!accepted) return latest.revision !== revision ? 'conflict' : 'failed'
