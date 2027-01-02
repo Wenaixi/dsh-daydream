@@ -24,6 +24,24 @@ import * as pwsh from '@deepseek-ai/dsh-tool-pwsh'
 const runtime = process.env.DD_TEST_DSH_RUNTIME
 const skip = !runtime || process.platform !== 'win32' ? '需要 Windows 及 DD_TEST_DSH_RUNTIME 指向隔离加载的 DSH 安装前缀' : false
 
+test('没有终端的会话不创建引擎缓存，卸载后没有迟到写入', {skip:!runtime},async t=>{
+  const home=mkdtempSync(join(realpathSync(tmpdir()),'dd-no-shell-'))
+  const before=process.env
+  process.env={...before,HOME:home,USERPROFILE:home,DSH_HOME:home}
+  t.after(()=>{process.env=before;rmSync(home,{recursive:true,force:true,maxRetries:3})})
+  const {ctx,names}=await fixture(t)
+  const entry=process.env.DD_TEST_BUNDLE ?? join(import.meta.dirname,'../lib/index.js')
+  const plugin=(await import(pathToFileURL(entry).href)).default
+  const fiber=await ctx.plugin(plugin,{defaults:{},modes:{}}).await()
+  assert.ok(names().includes('dd_read') && !names().includes('dd_bash'))
+  await fiber.dispose()
+  // 等待同一份归档的完整读取，不能仅凭同步目录快照排除迟到的解包。
+  const {readArchive,release}=await import('../src/niu-runtime.ts')
+  const spec=release(`${process.platform}-${process.arch}`)
+  for(let i=0;i<2;i++) await readArchive(join(import.meta.dirname,'../lib',`${spec.name}.tar.gz`),spec)
+  assert.deepEqual(readdirSync(home),[])
+})
+
 test('真实 RC2 默认执行 Niubash，原入口拒批零启动，插件卸载恢复入口', {skip:!runtime},async t=>{
   const home=mkdtempSync(join(realpathSync(tmpdir()),'dd-rc2-'))
   const before=process.env
