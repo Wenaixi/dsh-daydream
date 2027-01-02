@@ -1,39 +1,85 @@
-# dsh-daydream · 白日梦
+# dsh-daydream
 
-DSH 0.4 的开发工具增强插件，当前为 `0.1.0-alpha.2`。沿用原会话模式，不创建预设或常驻按钮。插件页设置工具优先级与模式例外；在 Web 输入 `/dd` 打开当前会话的概览、效率、任务和验收页。
+[English](./README.md) | [简体中文](./README.zh.md)
 
-## 本地试用
+[![npm](https://img.shields.io/npm/v/dsh-daydream?label=npm&color=CB3837)](https://www.npmjs.com/package/dsh-daydream)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.4.0--rc.1%20%3C%3D0.4.99-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![Node](https://img.shields.io/badge/node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-5FA04E)](https://nodejs.org)
+[![Search](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml)
+[![Benchmark](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml)
 
-从 [Search 工作流](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml) 的成功运行下载对应系统与处理器的 `daydream-系统-架构` 产物，解开外层 ZIP，把里面的 `.tgz` 交给 DSH，不要自行替换其中的二进制。每包只含一个平台的 Rust 搜索引擎，宿主提供 DSH/React 运行依赖。加载后从 `/dd` 概览确认引擎；工具是否实际接管看插件页的会话状态。
+Daydream (白日梦) adds workspace search and batch reads to DeepSeek Harness. The agent can read up to 16 file ranges in one call. In the Web UI, type `/dd` to inspect the current session, follow a running job or check a command's exit status.
 
-**终端与搜索独立。** CI 不上传或捆绑旧版 Windows x64 本地包中的 Niubash 归档，该归档只供本机验证。没有 Niubash 时 Windows 保留原生终端；这不影响 `dd_glob` 和 `dd_grep`。Linux/macOS 默认沿用系统 Bash。
+## Installation
 
-在已备好官方 Web profile 的临时 `DSH_HOME` 下，使用 DSH 的本地包安装入口选取构建的 `.tgz`。本仓的自动化验证在临时目录直接解包，挂载官方运行时依赖，不使用现有用户配置。没有预装测试环境时，优先按下面的开发验证步骤测试。禁用或移除插件即可撤销接管；已执行命令、宿主记录和已生成的对话摘要不会被撤销。
+Requires DSH `>=0.4.0-rc.1 <=0.4.99` and Node.js `^24.22.3 || >=26.13.1`. The examples use the `web` profile. Substitute the profile you use with DSH.
 
-## 使用
+Install from npm:
 
-正常用自然语言描述任务即可。模型看到的入口取决于原模式：普通模式直接调用，PTC 从 `run_code` 内调用。未提供相应能力的模式不新增权限，保留连续终端、原生写入、补丁和编辑。不要让另一款替代插件同时强制隐藏相同的原工具。
+```sh
+dsh plugin --profile web add dsh-daydream@0.1.0
+```
 
-| 工具 | 示例参数 | 说明 |
-|---|---|---|
-| `dd_glob` | `{"path":"src","pattern":["*.ts","*.tsx"]}` | 多条件查找；不给 pattern 时浏览当前层文件 |
-| `dd_grep` | `{"pattern":"createSession","literal":true,"view":"files"}` | 文件、匹配行、计数或候选声明；定义候选不是语言服务器解析 |
-| `dd_read` | `{"files":[{"file_path":"src/index.ts","offset":1,"limit":30},{"file_path":"README.md"}]}` | 最多 16 个区间；重叠范围合并。`full:true` 可重新展示已发送过的相同结果 |
-| `dd_bash` | `{"description":"检查当前版本","command":"git --version"}` | 命令与 `script_path` 二选一；长任务使用 DSH 的 `job_output`、`job_kill` 等原生工具 |
+Alternatively, download `dsh-daydream-0.1.0.tgz` from [GitHub Releases](https://github.com/Wenaixi/dsh-daydream/releases/tag/v0.1.0) and run this in the download directory:
 
-- 默认 `scope: project` 遵守项目忽略规则；明确需要查依赖时改用 `scope: all`。`intent: locate` 可提前返回，不报告精确总数；完整核查用默认的 `intent: all`。`complete:false` 时检查 `reason`、`cursor` 和续读位置，不能当作全部结果。翻页只传 `cursor`。
-- 读取按行从 1 开始。单行窗口使用从 0 开始的 `byteOffset` 与 `byteLimit`；有 `version` 的续读应原样回传版本。超长行的额外取段限可确认的本地提供者，单行上限 8 Mi 字符。
-- 命令长输出有 `ref` 时，可以用 `dd_read` 的 `ref` 和行号只读原记录。临时快照仅存在于内存，默认 64 MiB、最长 24 小时，权限、配置、会话或进程改变后可能提前失效；空间或时长设为 0 可关闭。宿主自身的日志与溢出文件仍遵守其策略。
-- Windows 默认 Niubash。符合条件的本地完全访问调用可直接启动；其他兼容路径由官方执行器发起。引擎不可用保留原终端，不能把 PowerShell 语法直接当 Bash。Linux/macOS 默认系统 Bash。拒批、超时或结果不明不自动重跑。
-- 配置默认跟随 DSH 对话整理线。可选择提前整理、设置触发比例和保留量；不能推迟宿主原生阈值，历史工具裁剪和摘要摘录仍由宿主管理。整理会调用宿主摘要模型。研判是对原生计划的辅助，不是权限沙箱；不自动批准或执行验收脚本。
-- 检查器根据当前分支最近最多 20,000 条事件统计。缺少数据时显示未知，模型标记完成不是执行成功。原文查看不重跑工具，任务日志不推进模型读取位置。手动停止任务必须确认；可能连同子进程一起停止。
+```sh
+dsh plugin --profile web add ./dsh-daydream-0.1.0.tgz
+```
 
-## 开发验证
+Both channels use the same archive. It includes the Rust search engine for Windows x64, Linux x64 and macOS arm64. On other platforms, or if the binary fails validation at load time, Daydream uses DSH's ripgrep. There is no need to build Rust locally.
 
-本项目只在 GitHub 托管 CI 编译、测试和装配。推送后查看 [Actions](https://github.com/Wenaixi/dsh-daydream/actions)，或在仓库页面手动触发 Search。本机不运行 Cargo、编译器、npm 构建、测试或模拟 CI。Rust 依赖由远端生成的锁文件固定；CI 先检查源码与原生行为，再用同一组测试分别验证宿主 ripgrep 和 Rust。最终解包反查实际进程路径，并以损坏副本验证启动前回退。
+Start the profile with `dsh web`, or restart it if it's already running, then refresh the browser. Open a session and try asking:
 
-同一代理、会话和工作目录的连续查询复用搜索进程，空闲 15 秒回收。每个插件实例最多保留 4 个，忙碌或满员时改用独立的单次进程。每次查询重新扫描，最多 4 个扫描线程，不建立索引，不执行项目脚本。引擎校验失败在启动前改用宿主搜索，已启动的查询不会在错误、超时、撤权后重跑。
+> Find the files under `src` that mention `createSession`. Show me the definition and one caller, with line numbers. Don't edit anything.
 
-搜索范围是当前工作目录或其子树。二进制内容不展示；UTF-16 带 BOM 的文本转为 UTF-8 后计算位置。定位可以提前返回。内容扫描遇到大于 16 MiB 的文件、单文件输出超过 32,768 行或部分路径不可读时明确标记不完整。
+In the plugin manager, open Daydream and expand **Current session** to see which tools are active. **Overview** in `/dd` shows the local search engine, even if the current mode doesn't allow search.
 
-更多：[搜索设计、限制与 CI 对照](docs/search.md) · [旧版验收](docs/verification.md) · [设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。
+## Tools and permissions
+
+Daydream uses the current mode's tool access. Direct calls stay direct, and PTC tools remain inside `run_code`. If a replacement isn't available in the same context, DSH keeps the original tool. Editing, patching and writing still use DSH tools.
+
+| Tool | What it does |
+| --- | --- |
+| `dd_glob` | Find files with one or more patterns. Omit the pattern to list files one level deep. |
+| `dd_grep` | Search by regex or literal text. Return matching lines, paths, line counts or likely declarations. |
+| `dd_read` | Read up to 16 ranges, continue a long line by byte offset or open a saved command result by `ref`. |
+| `dd_bash` | Run a Bash command or script. If DSH returns a job ID, check the job before starting another run. |
+
+Search respects project ignores by default. Ask to include ignored files only when needed. If a result says `complete: false`, check the reason and any continuation cursor before drawing conclusions. A fresh search scans the workspace again. Paging through a cursor reads the original snapshot.
+
+Linux and macOS use system Bash by default. The release does not include Niubash, so Windows keeps the native PowerShell tool. This does not affect search. If a command times out, is denied or gets interrupted, Daydream won't switch engines and run it again.
+
+## Settings and session inspector
+
+Set tool preferences globally or override them for a mode. If another plugin handles a tool, choose **Prefer other plugins** or **Leave unchanged** for that tool. The latter turns off Daydream's replacement entirely.
+
+Daydream can ask for review through DSH planning when a request involves a design decision. Early conversation compaction is off by default. Enabling it can trigger a summary model call sooner, but cannot delay DSH's own threshold.
+
+The inspector counts up to 20,000 recent events on the current branch. **Checks** compares recorded command results with checklist items. It does not run tests. **Jobs** lets you read the log tail and request a stop after confirmation, which may also stop child processes.
+
+Search cursors and long command results share an in-memory store (64 MiB, up to 24 hours by default). Set either replay limit to zero to disable it. DSH manages its own logs and overflow files separately.
+
+## Update or remove
+
+```sh
+dsh plugin --profile web add dsh-daydream@latest
+```
+
+To remove the plugin instead:
+
+```sh
+dsh plugin --profile web remove dsh-daydream
+```
+
+Removing Daydream does not reverse commands or restore text already summarized by DSH.
+
+## Documentation
+
+The detailed guides are in Chinese:
+
+- [Tool arguments, settings and troubleshooting](./docs/usage.md)
+- [Search behavior and limits](./docs/search.md) and [benchmarks](./docs/benchmark.md)
+- [Earlier verification records](./docs/verification.md), which cover a previous build
+
+[Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [MIT license](./LICENSE)

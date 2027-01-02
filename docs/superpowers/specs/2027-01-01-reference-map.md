@@ -1,49 +1,61 @@
-# 白日梦参考能力对照
+# 白日梦初版的参考项目与取舍（2027-01-01）
 
-本表追踪进入[设计规格](2027-01-01-daydream-design.md)的取舍，不是代码复用清单或测试通过报告。编号对应规格第 8 节。路径相对各参考仓根目录；后续改版按提交定位，不依赖本机绝对路径。
+这份历史记录说明[初版设计](2027-01-01-daydream-design.md)为什么选用或放弃某种做法。表内编号对应设计第 8 节的验收目标，实际测试范围见[旧版验证记录](../../verification.md)。源码路径相对于表中各项目的根目录，行号仅适用于列出的版本。
 
-| 简称 | 源码基线 |
+初版曾考虑按平台分发 Niubash，也暂缓了常驻进程方案。后来的发行包[不含 Niubash](../../niubash.md)，[Rust 搜索](../../search.md)则按需复用短期进程。
+
+## 参考版本
+
+| 简称 | 当时查阅的版本 |
 |---|---|
-| OPS | [T-Auto/dsh-ops](https://github.com/T-Auto/dsh-ops/tree/062d88d78bf93c21d9ce766da896e3f05cd0f4c1) · 0.5.13 |
-| Pure | [Wenaixi/dsh-ops-pure](https://github.com/Wenaixi/dsh-ops-pure/tree/d7a6f745927e2a23368270d210bd33f79350c6d8) · 本地检出 `d7a6f745` |
-| Flash | [LarryE135/dsh-flash-presets](https://github.com/LarryE135/dsh-flash-presets/tree/13e419bf62f0d5ee558f2e2c702725f8cbcbb4a6) · 0.4.6-alpha1 |
-| DSH | `@deepseek-ai/dsh` 0.4.0-rc.1 安装包及其同版子包。Flash 原包要求 rc.2，不能把 rc.1 上的替身测试写成真实共存 |
+| OPS | [T-Auto/dsh-ops 0.5.13](https://github.com/T-Auto/dsh-ops/tree/062d88d78bf93c21d9ce766da896e3f05cd0f4c1) |
+| Pure | Wenaixi/dsh-ops-pure，提交 `d7a6f745927e2a23368270d210bd33f79350c6d8` |
+| Flash | [LarryE135/dsh-flash-presets 0.4.6-alpha1](https://github.com/LarryE135/dsh-flash-presets/tree/13e419bf62f0d5ee558f2e2c702725f8cbcbb4a6) |
+| DSH | `@deepseek-ai/dsh` 0.4.0-rc.1 及其同版子包。Flash 原包要求 rc.2，rc.1 上的模拟测试无法证明两款插件可以共存。 |
 
-## 逐项决策
+## 模式与工具接入
 
-| 来源与证据 | 采用、改造或舍弃 | 验收 |
+| 参考位置 | 初版决定 | 验收 |
 |---|---|---|
-| OPS `src/presets/defaults.ts:42-64`、`docs/配置参考.md:149-178` | 保留模式差异，去掉按精确 ID 手动接入的前提。未知名字也检测能力 | A01、A06 |
-| Pure `src/index.ts:63-96`、`cordis.patch.yml:16-43` | 保留不加专属模式的方向，不带旧模式迁移、重复的逐模式配置和遗留模块 | A01、A06 |
-| OPS `src/publication/replacements.ts:65-104`、`test/publication-fail-open.test.mjs:40-65` | 先确认可调用再隐藏，永久准备故障恢复原入口；不抢其他插件的限制 | A01、A05、A06 |
-| Flash `lib/hybrid.js:196-236`、`lib/shell-preference.js:95-114` | 保留直调和程序内混合分工，不安装第二个根注册表；拒批绝不换壳 | A01、A05 |
-| OPS `src/cli/niubash-payload-manifest.json:1-21`、`src/niubash/runtime.ts:106-161` | 固定官方 Niubash，校验、并发准备和目录隔离；扩展到按平台交付，首次使用离线 | A05、A11 |
-| OPS `docs/使用指南.md:240-252`、`src/shells/jobs.ts:67` | 接受脚本路径、任务标签、原任务转后台，准备超时与进程已启动分开 | A05 |
-| OPS `src/shells/failure.ts:19`、`src/shells/job-wait-guidance.ts:31` | 区分未知副作用，提醒先核查；只对已知无效等待提示宿主任务等待方式 | A05、A07 |
-| OPS `src/shells/json-digest.ts:50-99` | 保留 stderr、原文可查和至少 20% 的摘要收益门槛；不要破坏程序值 | A04、A10 |
-| OPS `native/crates/ops-files/src/file_many.rs:89-98`、`test/context-read-dedup.test.mjs:12-39` | 批读逐项返回、可续读；先鉴权再确认上下文内有相同正文，不能靠路径跳过读取 | A02、A04 |
-| OPS `test/glob-browse.test.mjs:53-85`、`native/crates/ops-search/src/search.rs:536-643` | 一层浏览、多模式扫描、按需修改时间排序，不默认维护跨平台常驻索引 | A03、A10 |
-| OPS `test/search-early-exit.test.mjs:13-34`、`test/grep-definitions.test.mjs:22-45` | 定位允许早停，查全不能早停；定义候选与普通匹配分开 | A03 |
-| OPS `test/ptc-projection-worker.test.mjs:49-59`、`native/crates/ops-results/src/references.rs:302-355` | 复用命中位置与临时结果范围，不另造查询语言、永久结果库或加载工具 | A02、A04 |
-| OPS `src/execution/worker-pool.ts:236-282`、Flash `lib/fl-bash/standby.js` | 首版不照搬跨平台 Worker 或待命池。先用实际耗时和空闲资源证明是否值得 | A05、A10 |
-| Flash `cordis.patch.yml:25-69`、`cordis.patch.yml:213-232` | 吸收批量、避免无效重试和验证优先；不复制角色提示、硬轮数、专属预设或低频插件禁用名单 | A01、A07、A10 |
-| Flash `lib/tool-concurrency.js:1-32`、`lib/prompt-cache.js:1-9` | 只为自有只读工具声明安全并发；稳定工具前缀，不补丁宿主提示词或定期扫描注册表 | A06、A10 |
-| Flash `lib/guidance.js:185-214`、`lib/review-guard.js:468-488` | 有证据才简短纠偏，同步去重；人工等待超时不算拒绝，不自行重新送审 | A07 |
-| Flash `lib/plan-bridge.js:67-90`、`lib/plan-copy.js:63-70` | 使用现有计划服务，先研判、再澄清、再确认是否整理。舍弃虚报无限预算和自动批准 | A07 |
-| Flash `lib/compaction-config.js:193-253`、`lib/compaction-budget.js:32-49` | 可调比例、近期内容、配置来源和预算校验；拒绝修改共享引擎或套用固定 25%／35% | A08、A09 |
-| Flash `lib/insights.js:16-40`、`lib/insights.js:150-230` | 分支内按需聚合用量、缓存、压缩、重读和子调用；不把缺失数据和启发式诊断算成精确收益 | A09、A10 |
-| Flash `lib/acceptance.js:11-24`、`lib/acceptance.js:175-248`、`lib/delivery-gate.js:1-31` | 保留只读证据与重跑作废机制；不自动执行项目脚本，不将任务启动当验收通过 | A07、A09 |
-| Flash `lib/fl-bash/monitor.js:4-54`、`lib/client.js:1613-1645` | 区分运行与静默时间，看日志不抢游标；不复制输入框入口及常驻刷新 | A05、A09 |
-| OPS `docs/tui-panel.zh.md:25-35`、`src/ui/panel/events.ts:74-141` | 保留调用状态与业务结果之分，舍弃额外录制会话、独立本地网页服务与终端常驻侧栏 | A04、A09 |
+| OPS `src/presets/defaults.ts:42-64`、`docs/配置参考.md:149-178` | 按实际能力区分模式。即使不认识预设名，也能检查可用工具，无需用户先填 ID。 | A01、A06 |
+| Pure `src/index.ts:63-96`、`cordis.patch.yml:16-43` | 沿用现有模式，省去专属预设、旧模式迁移、重复配置和遗留模块。 | A01、A06 |
+| OPS `src/publication/replacements.ts:65-104`、`test/publication-fail-open.test.mjs:40-65` | 替代工具能调用后才隐藏原入口。引擎持续无法就绪时恢复原入口，仍遵守其他插件的限制。 | A01、A05、A06 |
+| Flash `lib/hybrid.js:196-236`、`lib/shell-preference.js:95-114` | 保留直调和程序内调用的分工，不再安装一个根注册表。用户拒批后不能换终端重试。 | A01、A05 |
+| Flash `cordis.patch.yml:25-69`、`cordis.patch.yml:213-232` | 鼓励批量处理、先核实结果并避免无效重试。未采用角色提示、硬性轮数、专属预设或低频插件禁用名单。 | A01、A07、A10 |
+| Flash `lib/tool-concurrency.js:1-32`、`lib/prompt-cache.js:1-9` | 只为自己的只读工具声明安全并发，保持工具前缀稳定。不改宿主提示词，也不定期扫描注册表。 | A06、A10 |
 
-## 宿主复核锚点
+## 文件、命令和结果
 
-| DSH 包和入口 | 需要保持的事实 |
+| 参考位置 | 初版决定 | 验收 |
+|---|---|---|
+| OPS `native/crates/ops-files/src/file_many.rs:89-98`、`test/context-read-dedup.test.mjs:12-39` | 批读逐项返回并支持续读。每次先鉴权并读取，再判断上下文里是否已有相同正文；仅凭路径不能跳过读取。 | A02、A04 |
+| OPS `test/glob-browse.test.mjs:53-85`、`native/crates/ops-search/src/search.rs:536-643` | 支持浏览一层目录、一次扫描多种模式、按需依修改时间排序。默认不维护跨平台常驻索引。 | A03、A10 |
+| OPS `test/search-early-exit.test.mjs:13-34`、`test/grep-definitions.test.mjs:22-45` | 定位可以早停，查全要扫完。定义候选和普通匹配分开展示。 | A03 |
+| OPS `test/ptc-projection-worker.test.mjs:49-59`、`native/crates/ops-results/src/references.rs:302-355` | 复用命中位置与临时结果范围，不另设查询语言、永久结果库或加载工具。 | A02、A04 |
+| OPS `src/cli/niubash-payload-manifest.json:1-21`、`src/niubash/runtime.ts:106-161` | 初版拟按平台提供固定版本的官方 Niubash，首次使用可离线准备。校验归档，隔离目录，并发请求共用一次准备。 | A05、A11 |
+| OPS `docs/使用指南.md:240-252`、`src/shells/jobs.ts:67` | 支持脚本路径、任务标签和原任务转后台。准备阶段超时要与进程启动后的超时分开报告。 | A05 |
+| OPS `src/shells/failure.ts:19`、`src/shells/job-wait-guidance.ts:31` | 命令副作用不明时先核查。只有确认等待方式无效时，才提示使用宿主任务等待接口。 | A05、A07 |
+| OPS `src/shells/json-digest.ts:50-99` | 摘要须保留 stderr，原文能回看，展示字节至少减少 20%。程序拿到的结构化值不随摘要改变。 | A04、A10 |
+| OPS `src/execution/worker-pool.ts:236-282`、Flash `lib/fl-bash/standby.js` | 暂缓引入跨平台工作进程或待命池，先衡量启动耗时与空闲资源占用。 | A05、A10 |
+
+## 计划、对话整理和会话检查器
+
+| 参考位置 | 初版决定 | 验收 |
+|---|---|---|
+| Flash `lib/guidance.js:185-214`、`lib/review-guard.js:468-488` | 确认出现错误才给简短提示，同一步不重复。等待人工答复超时不算拒绝，也不自动重新送审。 | A07 |
+| Flash `lib/plan-bridge.js:67-90`、`lib/plan-copy.js:63-70` | 使用现有计划服务，先判断是否需要澄清，再问用户要不要整理计划。按实际预算处理，不能自动批准。 | A07 |
+| Flash `lib/compaction-config.js:193-253`、`lib/compaction-budget.js:32-49` | 支持调整比例和近期保留量，展示配置来源并检查预算。不改共享引擎，不固定套用 25% 或 35%。 | A08、A09 |
+| Flash `lib/insights.js:16-40`、`lib/insights.js:150-230` | 按需汇总当前分支的用量、缓存、整理、重读和子调用。缺失数据保留为未知，疑似重读不计作精确浪费。 | A09、A10 |
+| Flash `lib/acceptance.js:11-24`、`lib/acceptance.js:175-248`、`lib/delivery-gate.js:1-31` | 只读已有证据。重跑使旧结论失效，任务启动不能算验收通过，检查器也不自动执行项目脚本。 | A07、A09 |
+| Flash `lib/fl-bash/monitor.js:4-54`、`lib/client.js:1613-1645` | 分开显示运行和静默时长，查看日志不推进读取游标。不增加输入框入口或常驻刷新。 | A05、A09 |
+| OPS `docs/tui-panel.zh.md:25-35`、`src/ui/panel/events.ts:74-141` | 分开显示工具调用状态和业务结果。无需额外录制会话、开设本地网页服务或常驻终端侧栏。 | A04、A09 |
+
+## DSH 0.4.0-rc.1 的约束
+
+| 宿主包内位置 | 对设计的影响 |
 |---|---|
-| `dsh-agent-preset-registry/README.md:56-64`、`dsh-tools/lib/index.js:571-645` | 旧会话可保留旧组合；作用域自己的注册和继承工具过滤不是同一层 |
-| `dsh-tools/lib/types/step.d.ts:5-34`、`dsh-tool-registry-ptc/lib/index.js:1448-1484` | 直调声明和程序绑定按步骤固定；存在注册不等于本次可用 |
-| `dsh-tool-fs/lib/index.js:367-389`、`dsh-tool-fs-search/lib/index.js:684-701` | 读取触发版本观察；原生 glob 包含隐藏和忽略项，并按修改时间排序，性能比较必须对齐范围 |
-| `dsh-compaction-basic/lib/types/index.d.ts:24-109`、`dsh-compaction-basic/README.md:64-94` | 只读配置；区间整理与强制整理并非同一行为；区别最近原文和摘要摘录 |
-| `dsh-client-ui-commands/README.md:32-36`、运行时插槽 `plugins.bundle.config`、`tool.call.toolview`、`shell.overlay` | 客户端动作不是新消息；界面只占自有键，报告按需打开 |
-
-本表覆盖当前确定的产品取舍，不宣称已穷举参考项目全部代码。若对照发现额外行为，只有能对应用户场景和可失败的验证时才纳入。
+| `dsh-agent-preset-registry/README.md:56-64`、`dsh-tools/lib/index.js:571-645` | 旧会话可能保留旧组合。作用域自己注册的工具和继承的工具受不同层级的过滤规则约束。 |
+| `dsh-tools/lib/types/step.d.ts:5-34`、`dsh-tool-registry-ptc/lib/index.js:1448-1484` | 每一步分别固定直调声明和程序绑定。注册表中有条目，还要核对这一步能否调用。 |
+| `dsh-tool-fs/lib/index.js:367-389`、`dsh-tool-fs-search/lib/index.js:684-701` | 读取会触发版本观察。原生 glob 包含隐藏项和忽略项，并按修改时间排序，性能对照要使用相同范围和排序。 |
+| `dsh-compaction-basic/lib/types/index.d.ts:24-109`、`dsh-compaction-basic/README.md:64-94` | 配置只读。区间整理与强制整理行为不同，近期原文保留量也要和摘要摘录分开。 |
+| `dsh-client-ui-commands/README.md:32-36`、插槽 `plugins.bundle.config`、`tool.call.toolview`、`shell.overlay` | 客户端动作无需发送新消息。界面只注册自己的键，报告由用户按需打开。 |
