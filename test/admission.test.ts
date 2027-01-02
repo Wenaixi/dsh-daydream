@@ -8,6 +8,60 @@ import * as search from '@deepseek-ai/dsh-tool-fs-search'
 import { globTool, grepTool } from '../src/search.ts'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { createScope } from '@deepseek-ai/dsh-scope'
+
+test('第 50 个 Agent 只评估自身，局部更新不吞掉同轮全局撤权',async t=>{
+  const {ctx,agents,agent,parent,names}=await fixture(t)
+  function add() {
+    const next={session:{...agent.session,id:`agent-${agents.length}`},status:'idle'}
+    next.ctx=createScope(ctx,next,{parent}).ctx
+    agents.push(next)
+    return next
+  }
+  while(agents.length<49) add()
+  const seen=[]
+  const binding=mountTools(ctx,a=>{seen.push(a.session.id);return options({})},{read:readTool})
+  await new Promise(setImmediate)
+  seen.length=0
+  const next=add()
+  await ctx.serial('agent/created',{agent:next,source:'new'})
+  await new Promise(setImmediate)
+  assert.deepEqual(seen,[next.session.id])
+  assert.equal(binding.status(next).read.layer,'direct')
+  agent.ctx.get('tools').restrict({deny:['read']})
+  binding.refreshAgent(next)
+  await new Promise(setImmediate)
+  assert.ok(!names().includes('dd_read'))
+  assert.equal(binding.status(next).read.active,true)
+})
+
+test('混合根仅能按名取到原绑定时不隐藏原工具',async t=>{
+  const {ctx,agent,tools,root}=await fixture(t,'ptc')
+  const inner=new NativeToolRegistry()
+  agent.ctx.get('tools').setRoot({
+    register:t=>inner.register(t),include:r=>inner.include(r),
+    get:(name,scope)=>name==='run_code'?root.get(name):name==='dd_read'?undefined:inner.get(name,scope),
+    getAll:()=>root.getAll(),
+  })
+  const original=tools.get('read',agent)
+  assert.ok(original)
+  const binding=mountTools(ctx,()=>options({}),{read:readTool})
+  assert.equal(tools.get('read',agent),original)
+  assert.equal(binding.status(agent).read.reason,'filtered')
+  assert.equal(tools.getRegistration('dd_read',agent),undefined)
+})
+
+test('让位只看当前会话能调用的替代项，不能只看注册名',async t=>{
+  const {ctx,agent,tools,names}=await fixture(t)
+  const direct=new NativeToolRegistry()
+  const other='ops_inspect_local_file'
+  tools.register({...tools.getRegistration('read',agent),name:other,guidance:undefined})
+  agent.ctx.get('tools').setRoot({register:t=>direct.register(t),include:r=>direct.include(r),
+    get:(n,a)=>n===other?undefined:direct.get(n,a),getAll:a=>direct.getAll(a).filter(t=>t.name!==other)})
+  assert.ok(tools.getRegistration(other,agent))
+  mountTools(ctx,()=>options({defaults:{read:'yield'}}),{read:readTool})
+  assert.ok(names().includes('dd_read'))
+})
 
 test('任意名原生模式只接管允许的工具，撤权和卸载恢复正确', async t => {
   const {ctx,names,agent} = await fixture(t)
