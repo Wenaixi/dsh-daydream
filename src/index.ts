@@ -85,7 +85,6 @@ export async function apply(ctx: Context, config: Live) {
     binding.refresh()
   }
   ctx.on('settings/document-updated', ns=>{ if (ns === name) void configure() })
-  ctx.on('agent-preset/selected',binding.refresh)
   ctx.on('internal/update',(next:Live)=>{config=next; return configure()})
 }
 

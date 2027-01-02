@@ -28,6 +28,10 @@ test('第 50 个 Agent 只评估自身，局部更新不吞掉同轮全局撤权
   await new Promise(setImmediate)
   assert.deepEqual(seen,[next.session.id])
   assert.equal(binding.status(next).read.layer,'direct')
+  seen.length=0
+  ctx.emit('agent-preset/selected',next.session.id,'another')
+  await new Promise(setImmediate)
+  assert.deepEqual(seen,[next.session.id])
   agent.ctx.get('tools').restrict({deny:['read']})
   binding.refreshAgent(next)
   await new Promise(setImmediate)

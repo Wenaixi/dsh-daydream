@@ -36,7 +36,7 @@ export async function fixture(t, mode = 'native', sharedDir?: string) {
   agent.ctx = createScope(ctx,agent,{parent}).ctx
   const id = 'custom-' + randomUUID()
   const agents = [agent]
-  ctx.provide('agents',{list:()=>agents})
+  ctx.provide('agents',{list:()=>agents,get:id=>agents.find(a=>a.session.id===id)})
   const modules = [fsTools.name, mode === 'native' ? 'tool-registry-native':'tool-registry-ptc'].map(x=>({moduleName:`@deepseek-ai/dsh-${x}`}))
   ctx.provide('agentPresets',{composedPreset:()=>id,inspectCompositions:()=>[{id,modules}],serviceFor:()=>undefined})
   await preset.ctx.plugin(fsTools,{readImage:false})

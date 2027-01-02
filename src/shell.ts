@@ -64,7 +64,7 @@ export function shellTool(env: ToolEnv, niuPath?: string): ToolDefinition {
     return block.text
   }
   return {
-    ...original, name: 'dd_bash', description: 'Run one Bash command or script_path (exactly one). Check job_output for a returned jobId. Do not replay a denied or interrupted command.',
+    ...original, name: 'dd_bash', description: 'Use Bash syntax, not PowerShell. Pass command or script_path. Follow a returned jobId instead of rerunning. Never replay a denied or interrupted command.',
     parameters,
     async execute(raw, exec) {
       exec.signal.throwIfAborted()

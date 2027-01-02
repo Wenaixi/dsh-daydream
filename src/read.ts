@@ -95,7 +95,7 @@ function cut(text: string, start: number, size: number) {
 export function readTool(env: ToolEnv) {
   return defineTool({
     name: 'dd_read', host: 'bound', parameters: fields, isConcurrencySafe: () => true,
-    description: 'Read UTF-8 by file_path, files (1–16 ranges), or ref. Lines start at 1, limit defaults to 200. For one line use byteOffset (0-based) and byteLimit.',
+    description: 'Read UTF-8 by file_path, batch 1–16 independent ranges in files, or replay output by ref. Lines start at 1 (default 200); byteOffset is 0-based on one line.',
     output: { schema,
       render: (_, value) => [{type:'text', text:value.files.map(f => [
         `${f.path}${f.totalLines === undefined ? '' : ` (${f.totalLines} lines)`}`,

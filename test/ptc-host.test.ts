@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { NativeToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
@@ -59,13 +60,18 @@ for (const hybrid of [false, true]) test(`${hybrid ? '混合' : 'PTC'}通过 run
   assert.ok(!bindings.includes('read') && !bindings.includes('extra'))
   const sdk=ptc.renderSdk(step)
   assert.equal(ptc.renderSdk(step),sdk)
-  const wrong=await call('run_code',{description:'确认旧入口提示',code:'await tools.read({file_path:"private-fixture"})'})
+  const misuse=callId=>executeModelToolFixture(ctx,{agent,name:'run_code',callId,signal:new AbortController().signal,
+    toolStep:step,arguments:{description:'确认旧入口提示',code:'await tools.read({file_path:"private-fixture"})'}})
+  const wrong=await misuse('wrong-1')
   assert.equal(wrong.isError,true)
   assert.match(wrong.error.message,/tools\.read/)
   assert.equal(wrong.additionalContexts?.length,1,JSON.stringify(wrong.error))
   const cue=JSON.stringify(wrong.additionalContexts)
   assert.match(cue,/tools\.dd_read/)
   assert.doesNotMatch(cue,/private-fixture/)
+  const repeated=await misuse('wrong-2')
+  assert.equal(repeated.isError,true)
+  assert.equal(repeated.additionalContexts?.length ?? 0,0)
   assert.match(sdk,/批读|[Bb]atch/)
   const args = { file_path: file, offset: 2, limit: 1 }
   const code = `inspect(JSON.stringify((await tools.dd_read(${JSON.stringify(args)})).files[0].lines))`

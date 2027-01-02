@@ -17,7 +17,7 @@ const patterns = { oneOf: [string, { type: 'array', items: string }] } as const
 const common = {
   path: string, scope: { type: 'string', enum: ['project', 'all'], description: 'all 包含被忽略文件。' },
   intent: { type: 'string', enum: ['all', 'locate'], description: '仅定位用 locate，可能提前停止。' },
-  cursor: { type: 'string', description: '单独传入，续查原快照。' },
+  cursor: { type: 'string', description: '仅传 cursor 续页，不重复搜索。' },
 } as const
 const globParams = { ...common, pattern: patterns, sort: { type: 'string', enum: ['path', 'modified'] } } as const
 const grepParams = { ...common, pattern: string, include: patterns, literal: boolean, caseSensitive: boolean,
@@ -250,13 +250,13 @@ function definition(env: ToolEnv) {
 }
 
 export function globTool(env: ToolEnv): ToolDefinition {
-  return defineTool({ ...definition(env), name: 'dd_glob', description: '按一个或多个 glob 找文件，省略模式仅列一层。',
+  return defineTool({ ...definition(env), name: 'dd_glob', description: '按 glob 找文件，多个模式合并为数组；省略模式仅列一层。',
     parameters: globParams,
     execute: (args, exec) => search(env, exec, 'glob', args) })
 }
 
 export function grepTool(env: ToolEnv): ToolDefinition {
-  return defineTool({ ...definition(env), name: 'dd_grep', description: '按正则搜索文件内容，返回行、路径、匹配行计数或候选定义。',
+  return defineTool({ ...definition(env), name: 'dd_grep', description: '正则搜正文。先用 view:files 或 count 缩小范围；完整查找不要用 locate。',
     parameters: grepParams,
     execute: (args, exec) => search(env, exec, 'grep', args) })
 }
