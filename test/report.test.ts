@@ -101,7 +101,31 @@ test('工具累计耗时只计外层，失败、模型重试与裁剪独立计�
   assert.equal(report.prunes,1)
 })
 
-test('真实 Typert 标记两个会话资源；报告不取回原文，拒绝未知会话与路径', async () => {
+test('两万事件的会话打开设置、保存后刷新都不查询历史，主动检查才读取',async t=>{
+  const ctx=new Context()
+  t.after(()=>ctx.fiber.dispose())
+  let reads=0, active=false
+  const data=session(Array(20000).fill(event('step/start')))
+  const read=data.readEvents.bind(data)
+  data.readEvents=async(...args)=>{reads++;return read(...args)}
+  const agent={session:data}
+  ctx.provide('agents',{get:id=>id==='s'?agent:undefined})
+  api.installReports(ctx,()=>({active,absent:undefined}),()=>undefined)
+  await new Promise(setImmediate)
+  const service=ctx.get('daydream')
+  const status=()=>service.status ? service.status('s') : service.inspect('s').then(r=>r.state)
+  assert.deepEqual(await status(),{active:false})
+  active=true
+  const after=await status()
+  assert.deepEqual(after,{active:true})
+  assert.equal(reads,0)
+  assert.deepEqual((await service.inspect('s')).state,after)
+  assert.equal(reads,40)
+  await assert.rejects(service.status('other'))
+  await assert.rejects(service.status('s',AbortSignal.abort()),{name:'AbortError'})
+})
+
+test('真实 Typert 标记会话资源；报告不取回原文，拒绝未知会话与路径', async () => {
   const ctx = new Context()
   const agent = { session: session([]) }
   ctx.provide('agents', { get: (id: string) => id === 's' ? agent : undefined })
@@ -110,7 +134,7 @@ test('真实 Typert 标记两个会话资源；报告不取回原文，拒绝未
   await new Promise(resolve => setImmediate(resolve))
   const service = ctx.get('daydream') as any
   const markers = remoteMethods(service)
-  assert.deepEqual(markers.map(m => m.method).sort(), ['inspect', 'recall'])
+  assert.deepEqual(markers.map(m => m.method).sort(), ['inspect', 'recall', 'status'])
   for (const m of markers) assert.equal(m.resources?.session?.('s', 'no'), 's')
   assert.deepEqual((await service.inspect('s')).state, { preset: 'p', policy: {} })
   assert.equal(reads, 0)

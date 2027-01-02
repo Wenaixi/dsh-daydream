@@ -51,7 +51,20 @@ test('按需挂载远端并传递会话与取消信号，授权失败不返回�
   } })
   const controller = new AbortController()
   await assert.rejects(readReport(ctx, 'B', controller.signal))
-  assert.deepEqual(calls, [['inspect'], ['B', controller.signal]])
+  assert.deepEqual(calls, [['inspect','status'], ['B', controller.signal]])
+})
+
+test('当前状态请求只走 status，不因失败退回完整检查器',async()=>{
+  const {readStatus}=load('inspect-data.ts')
+  const calls=[]
+  const ctx=remoteContext({$mount:async()=>()=>{},daydream:{
+    inspect:async()=>{calls.push('inspect');throw Error('意外查询')},
+    status:async(id,signal)=>{calls.push(id);return id==='a'?{ok:true,value:{preset:'mode'}}:{ok:false}},
+  }})
+  const signal=new AbortController().signal
+  assert.deepEqual(await readStatus(ctx,'a',signal),{preset:'mode'})
+  await assert.rejects(readStatus(ctx,'b',signal))
+  assert.deepEqual(calls,['a','b'])
 })
 
 test('首次挂载失败可重试，重复查看共享贡献，卸载只释放成功挂载', async () => {

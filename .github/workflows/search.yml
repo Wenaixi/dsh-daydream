@@ -24,7 +24,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --test test/platform.test.ts test/native-search.test.ts test/niubash.test.ts
       - run: node --test test/engine.test.ts test/options.test.ts test/shell.test.ts test/shell-host.test.ts
-      - run: node --test test/client-inspect.test.ts
+      - run: node --test test/client-inspect.test.ts test/client-settings-slot.test.ts test/report.test.ts
       - run: node --test test/read.test.ts test/results.test.ts test/search-worker.test.ts
       - run: node --test test/admission.test.ts test/host.test.ts test/ptc-host.test.ts
         env:
