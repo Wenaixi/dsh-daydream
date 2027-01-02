@@ -50,6 +50,10 @@ function snapshot(text: string, path: string, offset: number, limit: number) {
 
 const marker = /\.\.\. \(line truncated to \d+ chars\)$/
 
+function lineVersion(path:string, row:Part['lines'][number]) {
+  return hash('sha256',JSON.stringify([path,row.number,row.text]))
+}
+
 // 只在原生读取已经批准、且请求的是同一真实路径时使用流。不能在截断说明上继续切片。
 async function longLine(env:ToolEnv, exec:ToolRunContext, part:Part, expected?:string) {
   const fs = env.ctx.get('fs')
@@ -134,7 +138,12 @@ export function readTool(env: ToolEnv) {
             const end = part.lines.at(-1)?.number ?? offset - 1
             if (end < raw.totalLines!) part.nextOffset = end + 1
             if (saved === undefined && part.lines.some(l => marker.test(l.text))) part.clipped = true
-            if (bytes && saved === undefined && (part.clipped || args.version)) await longLine(env,exec,part,args.version)
+            if (bytes && saved === undefined && part.clipped) await longLine(env,exec,part,args.version)
+            else if (args.version) {
+              const row = part.lines[0]
+              if (!row || lineVersion(part.path,row) !== args.version) invalid('File changed; read again')
+              part.version = args.version
+            }
             return part
           } catch (error) {
             return {path:file_path, lines:[], error:(error instanceof Error ? error.message : String(error)).slice(0,512)}
@@ -148,6 +157,7 @@ export function readTool(env: ToolEnv) {
             if (remaining < 16) { part.lines.length = index; part.nextOffset = l.number; break }
             if (bytes || l.text.length > remaining - 12) {
               const slice = cut(l.text,byteOffset,Math.min(bytes ? byteLimit : remaining,remaining-12))
+              if (slice.more && saved === undefined && !part.version && !marker.test(l.text)) part.version = lineVersion(part.path,l)
               l.text = slice.text
               part.byteOffset = byteOffset
               if (slice.more) {

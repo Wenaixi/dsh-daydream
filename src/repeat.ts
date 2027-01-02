@@ -9,7 +9,7 @@ const digest = (text:string) => hash('sha256',text)
 
 // 只保留直接调用的内容指纹。程序内返回值、历史记录或模型自述都不是已送达的证明。
 export function trackReads(ctx:Context) {
-  const records = new WeakMap<Agent,Evidence>()
+  let records = new WeakMap<Agent,Evidence>()
   function current(agent:Agent) {
     const generation = agent.session.surface?.contentGeneration
     if (!Number.isSafeInteger(generation)) return
@@ -31,11 +31,13 @@ export function trackReads(ctx:Context) {
     return seen
   }
   ctx.on('llm/stream', async function* (input,next) {
-    if (input.purpose || !input.sessionId) {yield* next(); return}
-    const owners = ctx.agents.list().filter(a=>a.session.id === input.sessionId)
+    if (input.purpose) {yield* next(); return}
+    const owners = input.sessionId ? ctx.agents.list().filter(a=>a.session.id === input.sessionId) : []
+    if (!owners.length) records = new WeakMap()
+    else if (owners.length > 1) for (const agent of owners) records.delete(agent)
     const owner = owners[0]
     const state = owner && records.get(owner)
-    if (!state || owners.length !== 1) {yield* next();return}
+    if (!state) {yield* next();return}
     const epoch = ++state.epoch
     state.seen.clear()
     const before = proof(input.messages,state)
