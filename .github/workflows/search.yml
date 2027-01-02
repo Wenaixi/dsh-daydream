@@ -23,6 +23,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --test test/platform.test.ts test/native-search.test.ts test/niubash.test.ts
+      - run: node --test test/engine.test.ts test/options.test.ts test/shell-host.test.ts
   search:
     needs: contract
     strategy:

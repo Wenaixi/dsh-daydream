@@ -2,6 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { options } from '../src/options.ts'
 
+test('新安装默认 Niubash，显式系统偏好和不参与仍生效',()=>{
+  assert.equal(options({}).shell,'niubash')
+  const prefs=options({defaults:{shell:'system'},modes:{m:{bash:'off'}}},'m')
+  assert.deepEqual([prefs.shell,prefs.bash],['system','off'])
+})
+
 test('未知预设继承默认，单项例外不污染相邻预设', () => {
   assert.equal(options({}, 'unknown').budget, 8192)
   const config = { defaults: { read: 'off', context: 7 }, modes: { custom: { read: 'prefer', detail: 'brief' } } }
