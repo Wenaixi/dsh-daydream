@@ -22,7 +22,7 @@ type Spec = { name: string; bin: string; digest: string; tree: string }
 
 export function release(platform: string): Spec {
   const pin = pins.get(platform)
-  if (!pin) throw new Error('不支持的 Niubash 平台')
+  if (!pin) throw Object.assign(Error('不支持的 Niubash 平台'),{code:'ENOTSUP'})
   const [suffix, digest, tree] = pin
   return { name: `niubash-v${niuVersion}-${suffix}`, bin: suffix.startsWith('win-') ? 'niu.exe' : 'niu', digest, tree }
 }
@@ -49,7 +49,7 @@ async function verify(dir: string, spec: Spec) {
   }
   await visit('')
   if ([...files.values()].some(f => f.links !== 0n)) throw new Error('存在外部硬链接')
-  if (hash('sha256', rows.sort().join('')) !== spec.tree) throw new Error('Niubash 文件树 SHA-256 不符')
+  if (hash('sha256', rows.sort().join('')) !== spec.tree) throw Object.assign(Error('Niubash 文件树 SHA-256 不符'),{code:'EINTEGRITY'})
   await access(join(dir, 'LICENSE'))
   await access(join(dir, spec.bin), constants.X_OK)
 }
@@ -58,7 +58,7 @@ export async function readArchive(archive: string, spec: Spec) {
   const info = await lstat(archive)
   if (!info.isFile() || info.size > 36_000_000 || relative(archive, await realpath(archive))) throw new Error('无效归档路径')
   const bytes = await readFile(archive)
-  if (hash('sha256', bytes) !== spec.digest) throw new Error('Niubash 归档 SHA-256 不符')
+  if (hash('sha256', bytes) !== spec.digest) throw Object.assign(Error('Niubash 归档 SHA-256 不符'),{code:'EINTEGRITY'})
   return bytes
 }
 
@@ -90,8 +90,8 @@ export async function prepare(cache: string, archive: string, spec: Spec) {
     if (!(await lstat(path)).isDirectory() || relative(path, await realpath(path))) throw new Error('无效缓存路径')
   }
   const info = await lstat(cache)
-  if (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077))) throw new Error('引擎目录不私有')
-  const dir = join(cache, spec.name)
+  if (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077))) throw Object.assign(Error('引擎目录不私有'),{code:'EACCES'})
+  const dir = join(cache, `${spec.name}-${spec.digest.slice(0,12)}`)
   const lock = dir + '.lock'
   for (let i = 0; ; i++) {
     try { await mkdir(lock); break } catch (error) {
@@ -109,11 +109,16 @@ export async function prepare(cache: string, archive: string, spec: Spec) {
       try { await verify(dir, spec); return bin } catch { /* 仅从固定归档重建一次 */ }
     }
     const stage = await mkdtemp(join(cache, '.stage-'))
+    const old = join(stage, 'old')
+    let keep = false
     try {
       await unpack(stage, bytes, spec)
-      if (existing) await rename(dir, join(stage, 'old'))
-      await rename(join(stage, spec.name), dir)
+      if (existing) await rename(dir, old)
+      try { await rename(join(stage, spec.name), dir) } catch (error) {
+        if (existing) await rename(old, dir).catch(() => { keep = true })
+        throw error
+      }
       return bin
-    } finally { await rm(stage, { recursive: true, force: true }) }
+    } finally { if (!keep) await rm(stage, { recursive: true, force: true }) }
   } finally { await rmdir(lock) }
 }

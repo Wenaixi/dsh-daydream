@@ -18,7 +18,7 @@ export async function bundledSearch() {
   const info = await lstat(file)
   if (!info.isFile() || info.size > 32 * 1024 * 1024 || relative(file,await realpath(file))) throw Error('搜索引擎路径异常')
   await access(file, constants.X_OK)
-  if (hash('sha256',await readFile(file)) !== pin.sha256) throw Error('搜索引擎校验失败')
+  if (hash('sha256',await readFile(file)) !== pin.sha256) throw Object.assign(Error('搜索引擎校验失败'),{code:'EINTEGRITY'})
   return file
 }
 

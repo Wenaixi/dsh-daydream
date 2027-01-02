@@ -67,9 +67,10 @@ async function fixture(t: TestContext) {
 test('并发准备只启用一份，复用后发现内容损坏就重建，坏包不能修复', async t => {
   const { cache, archive, spec, prepare } = await fixture(t)
   const paths = await Promise.all(Array.from({ length: 6 }, () => prepare(cache, archive, spec)))
-  const bin = join(cache, 'sample/niu')
+  const key = `sample-${spec.digest.slice(0,12)}`
+  const bin = join(cache,key,'niu')
   assert.deepEqual([...new Set(paths)], [bin])
-  assert.deepEqual(await readdir(cache), ['sample'])
+  assert.deepEqual(await readdir(cache), [key])
   const before = await stat(bin)
   assert.equal(await prepare(cache, archive, spec), bin)
   assert.equal((await stat(bin)).ino, before.ino)
@@ -92,7 +93,7 @@ test('缓存父目录为链接时不向链接目标创建目录', async t => {
 test('拒绝将私有版本目录重定向到其他目录', async t => {
   const { root, cache, archive, spec, prepare } = await fixture(t)
   await mkdir(cache, { mode: 0o700 })
-  await symlink(join(root, 'sample'), join(cache, 'sample'), 'junction')
+  await symlink(join(root, 'sample'), join(cache, `sample-${spec.digest.slice(0,12)}`), 'junction')
   await assert.rejects(prepare(cache, archive, spec))
   assert.equal(await readFile(join(root, 'sample/niu'), 'utf8'), 'shell')
 })
@@ -103,5 +104,5 @@ test('即使归档摘要匹配也拒绝缺许可的内容', async t => {
   spec.digest = hash('sha256', await readFile(archive))
   spec.tree = hash('sha256', `niu ${hash('sha256', 'shell')}\n`)
   await assert.rejects(prepare(cache, archive, spec), /LICENSE/)
-  assert.ok(!existsSync(join(cache, 'sample')))
+  assert.deepEqual(await readdir(cache),[])
 })

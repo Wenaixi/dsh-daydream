@@ -2,7 +2,7 @@ const priority = ['prefer', 'yield', 'off'] as const
 export const choices = {
   read: priority, glob: priority, grep: priority, bash: priority,
   detail: ['balanced', 'brief', 'full'], scope: ['project', 'all'],
-  shell: ['auto', 'niubash', 'system'], plan: ['assess', 'native', 'light'],
+  shell: ['niubash', 'system', 'auto'], plan: ['assess', 'native', 'light'],
 } as const
 
 // 顺序为默认、最小、最大。比例和前台等待的 0 表示沿用宿主。

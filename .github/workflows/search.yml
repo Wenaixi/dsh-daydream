@@ -69,6 +69,12 @@ jobs:
         run: node --test test/search.test.ts
         env:
           DD_TEST_NATIVE: '1'
+      - name: Exercise real RC2 shell and jobs with pinned portable runtime
+        run: |
+          node scripts/pack-runtime.mjs ${{ matrix.target }} --fetch
+          node --test --test-concurrency=1 test/engine.test.ts test/launch.test.ts test/shell-host.test.ts test/fast-shell.test.ts
+        env:
+          DD_TEST_DSH_RUNTIME: ${{ github.workspace }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ matrix.target }}
@@ -154,4 +160,9 @@ jobs:
           node "$cli/dsh/lib/bin.js" --profile ddqa --dump-config >dump.txt 2>errors.txt || { cat errors.txt; exit 1; }
           grep -q 'dsh-daydream' dump.txt
           if grep -Ei 'skipping profile bundle|incompatible|ERR_MODULE_NOT_FOUND|disabling profile plugin' errors.txt; then exit 1; fi
+      - name: Require the installed shell before exercising search fallback
+        run: node --test --test-name-pattern="真实 RC2 默认执行" test/shell-host.test.ts
+        env:
+          DD_TEST_DSH_RUNTIME: ${{ github.workspace }}
+          DD_TEST_BUNDLE: ${{ github.workspace }}/dist/smoke/node_modules/dsh-daydream/lib/index.js
       - run: node scripts/bench-search.mjs

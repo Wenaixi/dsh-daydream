@@ -10,7 +10,7 @@ import { bundledSearch } from './native-search.ts'
 import { SearchWorkers } from './search-worker.ts'
 import { shellTool } from './shell.ts'
 import { resolveNiubash } from './niubash.ts'
-import { engineSelection } from './engine.ts'
+import { engineReason, engineSelection, type EngineStatus } from './engine.ts'
 import { installPolicy, policyStatus } from './policy.ts'
 import { installReports } from './report.ts'
 
@@ -32,8 +32,10 @@ export async function apply(ctx: Context, config: Live) {
   const resolve = (agent:Agent) => options({defaults:config.defaults.get(),modes:config.modes.get()},preset(agent))
   const factories = {read: readTool} as Parameters<typeof mountTools>[2]
   const binding = mountTools(ctx,resolve,factories)
+  let searchReason = 'unsupported'
   const searchBinary = await bundledSearch().catch(error=>{
-    ctx.logger.warn('白日梦使用宿主搜索：%s',error.message)
+    searchReason = engineReason(error)
+    ctx.logger.warn('白日梦使用宿主搜索：%s',searchReason)
     return undefined
   })
   if (ctx.fiber.signal.aborted) return
@@ -57,22 +59,26 @@ export async function apply(ctx: Context, config: Live) {
     scope.effect(()=>scope.settings.configure({auto:false},ctx.fiber))
   })
   installPolicy(ctx,resolve)
-  installReports(ctx,agent=>({preset:preset(agent) ?? '', searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
-  const select = engineSelection(process.platform === 'win32',resolveNiubash,engine=>{
-    if (ctx.fiber.signal.aborted) return
+  const engines: {shell:EngineStatus;search:EngineStatus} = {
+    shell:{state:'pending',backend:'niubash'},
+    search:searchBinary ? {state:'ready',backend:'dd-search'} : {state:'unavailable',backend:'dd-search',reason:searchReason},
+  }
+  installReports(ctx,agent=>({preset:preset(agent) ?? '', engines, searchBackend:searchBinary?'dd-search':'ripgrep', tools:binding.status(agent),policy:policyStatus(agent)}),binding.recall)
+  const select = engineSelection(process.platform === 'win32',resolveNiubash,(engine,status)=>{
+    engines.shell = status
+    if (!engine && !factories.bash) return
     if (engine) factories.bash = env => shellTool(env,engine === 'system' ? undefined : engine)
     else delete factories.bash
     binding.refresh()
-  })
+  },ctx.fiber.signal)
   function configure() {
-    const pending = select(config.defaults.get().shell ?? 'auto')
+    void select(config.defaults.get().shell ?? choices.shell[0])
     binding.refresh()
-    return pending
   }
   ctx.on('settings/document-updated', ns=>{ if (ns === name) void configure() })
   ctx.on('agent-preset/selected',binding.refresh)
   ctx.on('internal/update',(next:Live)=>{config=next; return configure()})
-  await configure()
+  configure()
 }
 
 export default { name, inject, Config, apply }

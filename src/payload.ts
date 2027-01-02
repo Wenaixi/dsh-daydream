@@ -9,7 +9,7 @@ export function checkTarget(pkg:Package,target:string,version:string) {
   if (pkg.version !== version || pkg.os?.length !== 1 || pkg.os[0] !== os ||
       pkg.cpu?.length !== 1 || pkg.cpu[0] !== cpu ||
       (os === 'linux' && (pkg.libc?.length !== 1 || pkg.libc[0] !== 'glibc'))) {
-    throw new Error('平台载荷版本或架构不匹配')
+    throw Object.assign(Error('平台载荷版本或架构不匹配'),{code:'ENOTSUP'})
   }
 }
 
@@ -21,7 +21,7 @@ export function payloadRoot(): string {
   const target = `${process.platform}-${process.arch}`
   if (process.platform === 'linux') {
     const report = process.report.getReport() as {header:{glibcVersionRuntime?:string}}
-    if (!report.header.glibcVersionRuntime) throw new Error('仅支持 glibc Linux')
+    if (!report.header.glibcVersionRuntime) throw Object.assign(Error('仅支持 glibc Linux'),{code:'ENOTSUP'})
   }
   const load = createRequire(import.meta.url)
   const pkg:Package = load('../package.json')
