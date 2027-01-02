@@ -50,7 +50,7 @@ dsh plugin --profile web add ./dsh-daydream-0.1.0.tgz
 
 搜索默认遵守项目忽略规则。需要查依赖等被忽略的文件时，再明确要求包含它们。看到 `complete: false` 时，先看原因和翻页游标。新查询会重新扫描工作区，翻页则读取上一次查询的快照。
 
-Linux 和 macOS 默认使用系统 Bash。正式包不含 Niubash，Windows 保留原生 PowerShell，不影响搜索。遇到拒批、超时或中断，白日梦不会换引擎重跑命令。
+平台分包在 Windows、Linux（glibc）和 macOS 上默认使用内置 Niubash，保留用户明确选择的系统解释器。缺包或校验失败时保留 DSH 原入口，不影响搜索。遇到拒批、超时或中断，白日梦不会换引擎重跑命令。
 
 ## 设置与会话检查器
 

@@ -50,7 +50,7 @@ Daydream uses the current mode's tool access. Direct calls stay direct, and PTC 
 
 Search respects project ignores by default. Ask to include ignored files only when needed. If a result says `complete: false`, check the reason and any continuation cursor before drawing conclusions. A fresh search scans the workspace again. Paging through a cursor reads the original snapshot.
 
-Linux and macOS use system Bash by default. The release does not include Niubash, so Windows keeps the native PowerShell tool. This does not affect search. If a command times out, is denied or gets interrupted, Daydream won't switch engines and run it again.
+The platform builds default to bundled Niubash on Windows, Linux (glibc) and macOS. An explicit system preference is preserved. DSH keeps its original tool if the engine is missing or fails verification. Search is independent. Daydream never switches engines to replay a denied, interrupted or timed-out command.
 
 ## Settings and session inspector
 

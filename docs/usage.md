@@ -83,7 +83,7 @@
 
 ## `dd_bash`：执行命令和回看输出
 
-Linux 和 macOS 默认使用系统 Bash。正式包不带 Niubash，Windows 保留 DSH 原生 `pwsh`，不会把 PowerShell 语句交给 Bash。命令解释器和搜索引擎互不依赖。
+六种[平台分包](niubash.md)默认使用内置 Niubash，首次运行不联网。准备期间和校验失败时保留 DSH 原入口，不会把 PowerShell 语句交给 Bash。命令解释器和搜索引擎互不依赖。
 
 ```json
 {"description":"检查 Git 版本","command":"git --version"}
@@ -125,7 +125,7 @@ Linux 和 macOS 默认使用系统 Bash。正式包不带 Niubash，Windows 保�
 | 每页命中数 `grepLimit` | 40 | 10 到 200 |
 | 同时读取文件数 `parallel` | 4 | 1 到 8 |
 | 单次读取字符上限 `readLimit` | 65,536 | 1,024 到 65,536 |
-| 命令解释器 `shell` | 自动选择 `auto` | 可选系统 Bash。选择未随包提供的 Niubash 不会安装它，解释器不可用时保留原工具。 |
+| 命令解释器 `shell` | `niubash` | `auto` 同样优先使用内置 Niubash；`system` 在 Linux 和 macOS 使用系统 Bash，Windows 保留原生 PowerShell。 |
 | 前台等待 `waitMs` | 0 | 0 到 600,000 毫秒，0 跟随 DSH。 |
 | 回看空间 `cacheMiB` | 64 | 0 到 256 MiB，设为 0 关闭快照。 |
 | 回看时长 `cacheHours` | 24 | 0 到 24 小时，设为 0 关闭快照。 |
@@ -190,7 +190,7 @@ dsh --profile web --dump-config
 | 当前模式不可用、受模式限制 | 当前模式是否提供原工具，替代工具是否能在同一位置调用。PTC 模式还要看 `run_code`。 |
 | 已关闭、使用其他插件 | 检查本模式是否覆盖了全局优先级。 |
 | 工具名冲突、保留自定义工具 | 检查是否已有同名工具，或原工具已被另一款插件替换。避免让两款插件同时隐藏同一原工具。 |
-| 引擎未就绪 | 按工具区分搜索和终端。Windows 使用原生 PowerShell 是正式包的预期行为。 |
+| 引擎未就绪 | 核对 Node 所在平台和架构、是否跳过可选依赖、运行目录是否可写；缺件时可安装对应离线包。 |
 
 ### 翻页失败、回看过期或结果比预期少
 
