@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { hash } from 'node:crypto'
 import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { cpus, release, tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { extract } from 'tar'
@@ -16,7 +16,10 @@ assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted')
 const home=await mkdtemp(join(await realpath(tmpdir()),'dd-peers-'))
 const cleanup=[]
 const suffix=process.platform==='win32'?'.exe':''
-const table=['|边界|工具|实现|首查 ms|热中位 ms|热 P95 ms|','|---|---|---|---:|---:|---:|']
+const n=Number(process.env.DD_SAMPLES??30)
+assert.ok(Number.isInteger(n) && n>=5 && n<=100)
+const rawSamples=[]
+const table=['|数据集|边界|任务|实现|首查 ms|热中位 ms|热 P95 ms|','|---|---|---|---|---:|---:|---:|']
 
 async function fetchOps() {
   const response=await fetch('https://github.com/T-Auto/dsh-ops/releases/download/v0.5.14/dsh-ops-0.5.14.tgz',{signal:AbortSignal.timeout(60000)})
@@ -44,21 +47,25 @@ function worker(binary,args) {
   }
 }
 
-async function pair(boundary,tool,sides,expected) {
+async function pair(dataset,boundary,tool,sides,expected) {
   const samples=[[],[]]
-  for(let i=0;i<=30;i++) {
-    for(const side of i%2?[1,0]:[0,1]) {
-      const [,run,normalize]=sides[side]
+  const reverse=Number(['grep','miss'].includes(tool))
+  for(let i=0;i<=n;i++) {
+    for(const [order,side] of ((i+reverse)%2?[1,0]:[0,1]).entries()) {
+      const [name,run,normalize]=sides[side]
       const start=performance.now()
       const result=await run()
-      samples[side].push(performance.now()-start)
+      const ms=performance.now()-start
       assert.deepEqual(normalize(result).sort(),expected)
+      samples[side].push(ms)
+      rawSamples.push({dataset,boundary,tool,name,round:i,order,ms,hits:expected.length})
     }
   }
   for(const [i,[name]] of sides.entries()) {
     const [first,...hot]=samples[i]
     hot.sort((a,b)=>a-b)
-    table.push(`|${boundary}|${tool}|${name}|${first.toFixed(2)}|${((hot[14]+hot[15])/2).toFixed(2)}|${hot[28].toFixed(2)}|`)
+    const median=(hot[Math.floor((n-1)/2)]+hot[Math.floor(n/2)])/2
+    table.push(`|${dataset}|${boundary}|${tool}|${name}|${first.toFixed(2)}|${median.toFixed(2)}|${hot[Math.ceil(n*.95)-1].toFixed(2)}|`)
   }
 }
 
@@ -75,25 +82,27 @@ try {
     await ctx.plugin(LocalSubprocessRuntime).await()
     await preset.ctx.plugin(search,{sampleOverCapGlobResults:false}).await()
   }
-  const root=join(dd.dir,'corpus')
-  const paths=[]
-  for(let i=0;i<32;i++) {
-    await mkdir(join(root,`mod${i}`),{recursive:true})
-    for(let j=0;j<32;j++) {
-      const path=`mod${i}/file${j}.ts`
-      await writeFile(join(root,path),'// 普通文本\n'.repeat(64)+(j?'const other = 42;\n':'const needle = 42;\n'))
-      if(!j) paths.push(path)
-    }
-  }
   const slash=p=>p.replaceAll('\\','/')
-  for(const tool of ['glob','grep']) {
+  for(const [dataset,folders,files,lines] of [['small',32,32,64],['large',8,1,32768]]) {
+    const root=join(dd.dir,dataset)
+    const paths=[]
+    for(let i=0;i<folders;i++) {
+      await mkdir(join(root,`mod${i}`),{recursive:true})
+      for(let j=0;j<files;j++) {
+        const path=`mod${i}/file${j}.ts`
+        await writeFile(join(root,path),'// 普通文本\n'.repeat(lines)+(j?'const other = 42;\n':'const needle = 42;\n'))
+        if(!j) paths.push(path)
+      }
+    }
+    for(const [task,pattern] of [['glob','file0.ts'],['grep','needle'],['regex','^const needle = [0-9]+;'],['miss','absent_word']]) {
+    const tool=task==='glob'?'glob':'grep'
     const glob=tool==='glob'
-    const expected=paths.map(p=>glob?p:[p,65,'const needle = 42;']).sort()
+    const expected=task==='miss'?[]:paths.map(p=>glob?p:[p,lines+1,'const needle = 42;']).sort()
     const start=cleanup.length
     let native,peer
-    const args=glob?{pattern:['**/file0.ts'],sort:'path'}:{pattern:'needle',exactTotal:true}
-    const raw=glob?{filters:['**/file0.ts']}:{pattern:'needle',context:0}
-    await pair('进程',tool,[
+    const args=glob?{pattern:['**/file0.ts'],sort:'path'}:{pattern,exactTotal:true}
+    const raw=glob?{filters:['**/file0.ts']}:{pattern,context:0}
+    await pair(dataset,'进程',task,[
       ['OPS 0.5.14',()=>{
         peer??=worker(ops,['--serve'])
         return peer({tool,root,scope:'bench',read_only:true,args:{path:root,includeHidden:true,...args}})
@@ -113,21 +122,25 @@ try {
     for(const close of cleanup.splice(start)) await close()
 
     const binding=await dd.ctx.plugin(plugin,{defaults:{},modes:{}}).await()
-    const input={path:'corpus',pattern:glob?'file0.ts':'needle'}
+    const input={path:dataset,pattern}
     const normalize=({isError,value:v,content})=>{
       assert.equal(isError,false,content[0].text)
       assert.equal(v.incomplete,undefined)
       assert.notEqual(v.complete,false)
-      const local=p=>slash(p).replace(/^corpus\//,'')
+      const local=p=>slash(relative(root,resolve(dd.dir,p)))
       return glob?v.paths.map(local):v.matches.map(r=>[local(r.path),r.lineNumber??r.line,r.text??r.line])
     }
-    await pair('工具',tool,[
+    await pair(dataset,'工具',task,[
       ['DSH（Flash 配置）',()=>official.call(tool,input),normalize],
       ['Daydream',()=>dd.call(`dd_${tool}`,{...input,...(glob?{scope:'all',sort:'modified'}:{context:0})}),normalize],
     ],expected)
     await binding.dispose()
+    }
   }
+  const meta={sha:process.env.GITHUB_SHA,runner:process.env.ImageVersion,os:process.platform,arch:process.arch,release:release(),cpu:cpus()[0]?.model,node:process.version,n}
+  await writeFile('dist/search-samples.json',JSON.stringify({meta,samples:rawSamples},null,2))
   const summary=table.join('\n')+'\n'
+  await writeFile('dist/search-benchmark.md',summary)
   console.log(summary)
   await appendFile(process.env.GITHUB_STEP_SUMMARY,summary)
 } finally {
