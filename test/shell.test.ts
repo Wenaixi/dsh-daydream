@@ -35,6 +35,21 @@ function fixture(value: unknown = done, name = 'bash') {
   return { env, calls, saved }
 }
 
+test('脚本调用沿用宿主终端投影，不展示解释器路径和包装命令',()=>{
+  const {env}=fixture()
+  const projected=[]
+  env.original.presentCall=input=>{
+    projected.push(input)
+    return {card:'terminal',title:input.command}
+  }
+  const tool=shellTool(env,'/private/niu')
+  const request={script_path:'a b.sh',description:'运行脚本',workdir:'repo'}
+  assert.deepEqual(tool.presentCall(request),{card:'terminal',title:'a b.sh'})
+  assert.deepEqual(projected,[{command:'a b.sh',description:'运行脚本',workdir:'repo'}])
+  assert.equal(request.script_path,'a b.sh')
+  assert.deepEqual(tool.presentCall(args),{card:'terminal',title:'echo ok'})
+})
+
 test('系统 Bash 单次调用，保留原生值并同步终态，不声明宿主没有的后台能力', async () => {
   const { env, calls } = fixture()
   const tool = shellTool(env)
