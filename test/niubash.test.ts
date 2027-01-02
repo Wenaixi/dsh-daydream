@@ -18,9 +18,9 @@ async function isolated(t: TestContext) {
 test('打包拒绝损坏的固定发行包，不能留下可用运行时', async t => {
   const root = await isolated(t)
   await mkdir(join(root, 'dist/niubash'), { recursive: true })
-  await writeFile(join(root, 'dist/niubash/niubash-v1.5.8-win-x64.tar.gz'), 'broken')
+  await writeFile(join(root, 'dist/niubash/niubash-v1.5.10-win-x64.tar.gz'), 'broken')
   const script = join(import.meta.dirname, '../scripts/pack-runtime.mjs')
-  const run = spawnSync(process.execPath, [script, 'win32-x64', '--local'], { cwd: root, encoding: 'utf8' })
+  const run = spawnSync(process.execPath, [script, 'win32-x64'], { cwd: root, encoding: 'utf8' })
   assert.equal(run.status, 1)
   assert.match(run.stderr, /SHA-256/)
   assert.ok(!existsSync(join(root, 'runtime')))
