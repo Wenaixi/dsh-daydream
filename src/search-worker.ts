@@ -73,6 +73,7 @@ function connect(runtime: SubprocessRuntime, binary: string, cwd: string, agent:
 
 export class SearchWorkers {
   private readonly entries = new Map<Agent, ReturnType<typeof connect>>()
+  private readonly running = new Set<Promise<void>>()
   private readonly runtime: SubprocessRuntime
   private readonly binary: string
   private closed = false
@@ -95,6 +96,10 @@ export class SearchWorkers {
       if (this.entries.size >= 4) return
       worker = connect(this.runtime, this.binary, cwd, agent, () => this.entries.delete(agent))
       this.entries.set(agent, worker)
+      // 停止复用早于进程退出，卸载仍要等已移出缓存的进程。
+      const {done} = worker
+      this.running.add(done)
+      void done.then(()=>this.running.delete(done))
     }
     return worker.send(data, signal)
   }
@@ -103,8 +108,7 @@ export class SearchWorkers {
 
   async dispose() {
     this.closed = true
-    const workers = [...this.entries.values()]
-    for (const worker of workers) worker.close()
-    await Promise.all(workers.map(worker => worker.done))
+    for (const worker of this.entries.values()) worker.close()
+    await Promise.all(this.running)
   }
 }
