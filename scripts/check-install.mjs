@@ -12,6 +12,7 @@ import { list } from 'tar'
 import manifest from '../package.json' with {type:'json'}
 import { niuVersion, release, targets } from '../src/niu-runtime.ts'
 import { checkTarget } from '../src/payload.ts'
+import { checkBinary } from './verify-binary.mjs'
 
 const [target,directory]=process.argv.slice(2)
 assert.equal(`${process.platform}-${process.arch}`,target)
@@ -41,7 +42,7 @@ for(const file of expected) {
 }
 
 // 只为已验摘要的原始字节生成元数据，不能从工作区补齐缺失的清单字段。
-async function inspect(file,allowed) {
+async function inspect(file,allowed,expectedTarget) {
   const files=new Map()
   let metadata
   await list({file:join(dist,file),strict:true,onentry(entry){
@@ -50,32 +51,37 @@ async function inspect(file,allowed) {
     assert.ok(entry.path.startsWith('package/') && !files.has(key),entry.path)
     const digest=createHash('sha256')
     const chunks=[]
+    const search=expectedTarget && (key==='payload/dd-search' || key==='payload/dd-search.exe')
     entry.on('data',chunk=>{
       digest.update(chunk)
-      if(key==='package.json') chunks.push(chunk)
+      if(key==='package.json' || search) chunks.push(chunk)
     })
     entry.on('end',()=>{
       files.set(key,digest.digest('hex'))
       if(key==='package.json') metadata=JSON.parse(Buffer.concat(chunks))
+      if(search) checkBinary(Buffer.concat(chunks),expectedTarget)
     })
   }})
   assert.deepEqual([...files.keys()].sort(),['package.json',...allowed].sort(),file===main?'主包文件不符':file)
   assert.equal(metadata.version,version)
+  if(metadata.name===name) {
+    for(const key of ['main','exports','peerDependencies','dsh']) {
+      assert.deepEqual(metadata[key],manifest[key],`${file} 声明不符：${key}`)
+    }
+  }
   for(const key of ['scripts','dependencies','bundleDependencies','bundledDependencies']) assert.ok(!(key in metadata),`${file}: ${key}`)
   return {metadata,files}
 }
 
 const common=await inspect(main,manifest.files)
 assert.equal(common.metadata.name,name)
-assert.equal(common.metadata.main,manifest.main)
-assert.deepEqual(common.metadata.exports,manifest.exports)
 assert.equal(common.metadata.os,undefined)
 assert.deepEqual(common.metadata.optionalDependencies,Object.fromEntries(targets.map(t=>[platform(t),version])))
 const registry=new Map([[name,main]])
 const records=new Map([[main,common]])
 for(const t of targets) {
   const payload=[`payload/dd-search${t.startsWith('win32-')?'.exe':''}`,`payload/${release(t).name}.tar.gz`]
-  const dep=await inspect(archive(t),['LICENSE','README.md','THIRD-PARTY-NOTICES.txt',...payload])
+  const dep=await inspect(archive(t),['LICENSE','README.md','THIRD-PARTY-NOTICES.txt',...payload],t)
   assert.equal(dep.metadata.name,platform(t))
   assert.equal(dep.metadata.optionalDependencies,undefined)
   assert.equal(dep.metadata.dsh,undefined)
@@ -83,7 +89,7 @@ for(const t of targets) {
   assert.equal(dep.files.get(payload[1]),release(t).digest)
   registry.set(platform(t),archive(t))
   records.set(archive(t),dep)
-  const local=await inspect(offline(t),[...manifest.files,...payload])
+  const local=await inspect(offline(t),[...manifest.files,...payload],t)
   checkTarget(local.metadata,t,version)
   assert.equal(local.metadata.name,name)
   assert.equal(local.metadata.optionalDependencies,undefined)
@@ -152,9 +158,11 @@ async function install(manager) {
         }
       }
     }
-    const payloads=(await readdir(modules,{recursive:true,withFileTypes:true}))
-      .filter(item=>item.name==='payload').map(item=>join(item.parentPath,item.name))
-    assert.deepEqual(payloads,[payload])
+    const payloads=new Set()
+    for(const item of await readdir(modules,{recursive:true,withFileTypes:true})) {
+      if(item.name==='payload') payloads.add(await realpath(join(item.parentPath,item.name)))
+    }
+    assert.deepEqual(payloads,new Set([await realpath(payload)]))
     const executable=join(payload,process.platform==='win32'?'dd-search.exe':'dd-search')
     const tests=await run(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',
       '--test-name-pattern=真实 RC2 默认执行|已装包搜索|已装包客户端','test/shell-host.test.ts','test/install.test.ts'],{
