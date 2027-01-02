@@ -2,7 +2,9 @@
 
 本仓独立开发白日梦。交付入口见[使用说明](README.md)。修改搜索协议、进程复用、权限或基准前，读[搜索约定](docs/search.md)。[旧版验证记录](docs/verification.md)不能用作新包的验收证据。旧 Windows Niubash 归档未完成配套源码许可核验，不得上传或发布。
 
-编译、测试、打包和性能对照只在 GitHub 托管 CI 进行。禁止本机编译、模拟 CI 或使用真实 DSH 配置。用户已授权将 `Wenaixi/dsh-daydream` 设为公有、推送本任务改动、发布 GitHub v0.1.0 与 npm `dsh-daydream@0.1.0`。每个发布渠道使用同一份经过三平台复验的归档，禁止重打已发布标签。
+编译、打包、自动测试和性能对照默认只在 GitHub 托管 CI 进行。禁止本机编译、模拟 CI 或使用真实 DSH 配置。历史 v0.1.0 授权不适用于新版本，禁止重打已发布标签。
+
+本轮平台分包、默认 Shell、设置页、RC2 兼容与性能验收先读[六平台设计](docs/superpowers/specs/2027-01-02-niubash-rc2-design.md)。规格和实施计划通过后，只允许推送 `Wenaixi/dsh-daydream` 独立测试分支 `feature/niubash-rc2`；本机例外仅限用校验过的 CI 产物在全新 Windows 隔离实例复验，不得重新打包、合并主线、打标签或发布。
 
 - 改工具、模式适配、设置、检查器或验收条件前，读[设计规格](docs/superpowers/specs/2027-01-01-daydream-design.md)。判断某项参考功能该不该引入时，查[能力对照](docs/superpowers/specs/2027-01-01-reference-map.md)。
 - 目标是同一任务、同等权限、同样正确，减少等待与有效输入成本。不要为跑分偷换搜索范围，不把字符数当 Token。
