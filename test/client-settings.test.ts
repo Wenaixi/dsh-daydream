@@ -12,13 +12,26 @@ test('保存只提交改过的字段，恢复单项保留其他模式和其他�
   const writes: unknown[] = []
   const result = await save({
     mutate: async (...args) => { writes.push(args); return true },
-    getSnapshot: () => ({ value: draft, revision: 9, status: 'ready', writable: true, user: draft, base: {} }),
+    getSnapshot: () => ({ value: writes.length?draft:base, revision: writes.length?9:8, status: 'ready', writable: true, user: draft, base: {} }),
   }, base, 8, draft)
   assert.deepEqual(writes, [[[
     { op: 'set', path: ['defaults', 'ratio'], value: 65 },
     { op: 'unset', path: ['modes', 'custom', 'read'] },
   ], 8]])
   assert.equal(result, 'saved')
+})
+
+test('加载不完整、只读或版本过期时零写入，冲突重放保留隐藏模式',async()=>{
+  let writes=0
+  const draft=edit(base,'','shell','system')
+  for(const patch of [{status:'loading'},{status:'unavailable'},{value:undefined},{writable:false},{revision:9},{value:{defaults:{ratio:80}}}]) {
+    const snapshot={status:'ready',writable:true,revision:8,value:base,...patch}
+    const result=await save({getSnapshot:()=>snapshot,mutate:async()=>{writes++;return true}},base,8,draft)
+    assert.notEqual(result,'saved')
+  }
+  assert.equal(writes,0)
+  const latest={...base,modes:{...base.modes,hidden:{bash:'off'}}}
+  assert.deepEqual(rebase(base,draft,latest).modes.hidden,latest.modes.hidden)
 })
 
 test('最后一个例外恢复后不留空项；改为与全局相同的值也可固定例外', () => {
