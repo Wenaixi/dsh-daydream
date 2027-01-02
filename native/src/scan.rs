@@ -151,7 +151,7 @@ impl Scanner {
         let mut until = 0;
         let mut cursor = 0;
         let mut line = 0;
-        while cursor < buf.len() {
+        while cursor < buf.len() && (hits < limit || line < until) {
             line += 1;
             let end = memchr(b'\n', &buf[cursor..]).map_or(buf.len(), |n| cursor + n);
             let raw = &buf[cursor..end];
@@ -162,6 +162,9 @@ impl Scanner {
                 .find(text)
                 .filter(|_| self.declaration.as_ref().is_none_or(|r| r.is_match(text)));
             if let Some(found) = hit {
+                if hits >= limit {
+                    break;
+                }
                 if self.files_only {
                     return Ok((1, vec![], false));
                 }
@@ -177,9 +180,6 @@ impl Scanner {
                 }
                 rows.push(Row::new(line, text, Some(found.start())));
                 until = line + self.context;
-                if hits >= limit {
-                    break;
-                }
             } else if line <= until {
                 if rows.len() >= MAX_ROWS {
                     return Ok((hits, rows, true));

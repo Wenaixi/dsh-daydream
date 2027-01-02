@@ -181,7 +181,7 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
   argv.push('--', root)
   const counts = new Map<string, number>(), matches: Match[] = []
   let problem = '', total = 0
-  const record = (line: string) => {
+  const record = (line: string, after?: Match) => {
     if (!line) return
     const event = glob ? undefined : JSON.parse(line)
     if (!glob && event.type !== 'match' && event.type !== 'context') return
@@ -194,6 +194,7 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
       if (!filters.some(f => posix.matchesGlob((f.includes('/') ? local : basename(local)).replaceAll('.', '\0'), f.replaceAll('.', '\0')))) return
     }
     const adjacent = event?.type === 'context'
+    if (after && (!adjacent || path !== after.path || data.line_number !== after.line + 1)) return
     if (view === 'definitions' && !/^\s*(?:(?:export|public|private|static|async|default|pub)\s+)*(?:function|class|interface|type|enum|const|let|var|def|fn|struct|func|trait|impl|module)\s+/.test(data.lines.text)) return
     if (!adjacent) {
       total++
@@ -208,12 +209,20 @@ async function search(env: ToolEnv, exec: ToolRunContext, tool: 'glob' | 'grep',
   if (locate) {
     const handle = ctx.subprocess.spawn({ cwd, argv: [await resolveRgPath(), '--no-config', ...argv], signal: exec.signal,
       graceMs: SEARCH_GRACE_MS, stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: SEARCH_STDERR_MAX_BYTES } } })
-    let bytes = 0
+    let bytes = 0, trailing = 0
     const result = await readRipgrepLines(handle, separator, line => {
       bytes += Buffer.byteLength(line) + 1
       if (bytes > RAW_OUTPUT_MAX_BYTES) { problem = '原始输出超限，请缩小范围'; return false }
+      if (trailing) {
+        const before = matches.length
+        record(line, matches[before - 1])
+        trailing--
+        return matches.length > before && trailing > 0
+      }
       record(line)
-      return (view === 'files' ? counts.size : total) < limit
+      if ((view === 'files' ? counts.size : total) < limit) return true
+      trailing = context
+      return trailing > 0
     })
     exec.signal.throwIfAborted()
     stopped = result.stopped
