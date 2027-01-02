@@ -1,12 +1,45 @@
-# A10 · Windows 本地工具基准（2027-01-02）
+# 如何复测搜索与终端性能
 
-> 以下为原 ripgrep 版本的历史数据。专属 Rust 搜索的首查与连续查询见[托管 CI 对照](search.md)。
+打开 [Benchmark](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml)，选择 **Run workflow**。有写权限的维护者可直接运行，其他人可以查看公开结果，或在自己的 fork 启用 Actions 后运行。选定分支，运行结束后记下实际提交号。所有程序只在 GitHub 托管机器上编译和测试。
 
-**部分达标。** 同样读完 8 个文件，外部工具调用由 8 次降到 1 次，热态中位数在两组都下降。长失败日志回看 31 次，命令启动计数保持 31。首轮嵌套终端慢 10.5%，改为下述直接启动后，本地完全访问条件下的短命令快约 59%。完整 grep 较慢，glob 中位数相近。不据此宣称全面提速。
+| 选项 | 可选值 | 怎么选 |
+|---|---|---|
+| `platform` | `all`、`ubuntu-latest`、`windows-latest`、`macos-latest` | 复现某台机器上的问题时先选对应平台。 |
+| `suite` | `all`、`search`、`shell` | 只改搜索时选 `search`。每次都会先跑临界、进程和程序模式测试。 |
+| `samples` | 整数 5 至 100，默认 30 | 5 次适合检查流程。做对照时建议至少 30 次，首样本另计。 |
 
-## 直启优化复测
+也可以用 GitHub CLI 触发远端任务：
 
-对提交 `d17ca9c` 的 [正式接管路径](../test/launch.test.ts) 在相同机器单独运行。设下文的 `DD_TEST_DSH_RUNTIME` 及 `$env:DD_BENCH_LAUNCH='1'` 后执行 `node --test test/launch.test.ts`。每边一次预热，随后交替 30 次，调用返回后校验输出、退出码、实际子进程参数与总启动次数。工具注册和引擎准备不计时。原生 `pwsh` 在该隔离环境选中 `powershell.exe`；此处不能推断 PowerShell 7 在其他机器的耗时。
+```sh
+gh workflow run benchmark.yml -R Wenaixi/dsh-daydream --ref main -f platform=all -f suite=all -f samples=30
+```
+
+在运行摘要中查看表格。登录 GitHub 后，从 **Artifacts** 下载 `benchmark-系统-架构`，内含所选项目的 `*-benchmark.md` 和 `*-samples.json`，保留 30 天。失败的运行可能只有部分报告，请先看每个任务的退出状态。
+
+## 比较哪些工作
+
+| 层级 | 搜索 | 终端 |
+|---|---|---|
+| 进程 | OPS 0.5.14 的 `--serve` 与 `dd-search`，首轮包含新建进程，此后复用各自的管道 | 每次新建 Bash 或 `pwsh`，Windows 还测 OPS 打包的 Niubash 和 Flash 使用的 `flash-sh.exe`。 |
+| DSH 工具 | Flash 采用的官方搜索配置与 `dd_glob`、`dd_grep`，包括宿主派发和结果处理 | Linux 和 macOS 上的原生 `bash` 与 `dd_bash`，核对两边实际启动参数。Windows 正式包保留原生 `pwsh`。 |
+
+[搜索用例](https://github.com/Wenaixi/dsh-daydream/blob/main/scripts/bench-peers.mjs)使用两份临时数据。`small` 有 32 个目录、1,024 个文件，32 个命中；`large` 有 8 个文件，每个有 32,768 行前文，目标位于最后一行。两组都执行文件名查找、普通正文、行首正则和无命中查询。没有隐藏或忽略项。每次都用预先生成的预期值核对路径、行号与正文，保留重复项，不把返回顺序算入正确性。另一组[安装包检验](search.md)单独覆盖忽略规则、文件更新和引擎损坏。
+
+[终端用例](shell-benchmark.md)核对标准输出、错误流和退出码。进程层不包含待命池与插件调度。各引擎的文件保护和结果字段不同，不能用两栏的差值推算算法成本，或把组件数据当成整个预设的速度。
+
+## 如何复算
+
+按平台、数据集、层级、任务和入口对 `samples` 分组。`round=0` 为首样本，`order` 为该轮顺序，`ms` 为墙钟毫秒。去掉首样本，把余下的 `n` 次按耗时升序排列，中位数取中间值（偶数时取中间两项平均），P95 取第 `ceil(0.95 × n)` 项。30 次时是第 29 项。慢样本也计入。
+
+同组串行轮换，校验在计时结束后进行。首样本不保证磁盘缓存为空。比较两个提交时，请选相同参数并各跑几轮，先看结果和尾部延迟是否稳定。`N/A` 表示没有可比数据。托管机器的型号和负载会变，报告不设固定毫秒达标线，也不估算 Token 节省。
+
+## 历史数据：Windows 开发包（2027-01-02）
+
+下表记录 Rust 搜索接入前的 A10 实验。该包包含只在旧测试环境使用的 Niubash，不代表当前 Windows 发行包。读取 8 个文件时，外部调用从 8 次降为 1 次，命令回看没有重复执行。完整 grep 比原生慢。
+
+### 直启优化复测
+
+提交 `d17ca9c` 的[直启用例](https://github.com/Wenaixi/dsh-daydream/blob/d17ca9c/test/launch.test.ts)在同一机器单独运行。每边预热一次，随后交替 30 次，核对输出、退出码、实际启动参数和次数。工具注册和引擎准备不计时。原生 `pwsh` 在该环境选中 `powershell.exe`，不能据此推断 PowerShell 7 的耗时。
 
 | 单次短命令 | 中位数 ms | P95 ms |
 |---|---:|---:|
@@ -15,14 +48,9 @@
 
 该测试使用实际 DSH 工具管线和子进程、测试用会话及完全访问策略。受限、申请额外权限、执行脚本文件或执行器不匹配时不走直启；原来的嵌套对照仍保留在下面。两轮采集的主机负载不相同，不跨表相减。
 
-## 复现与口径
+### 当时的环境与口径
 
-Windows x64 10.0.26200，Node v26.14.0，PowerShell 7.7.1，DSH 0.4.0-rc.1，Niubash 1.5.8。需要本仓已装依赖、Git、离线 Windows 引擎包及带本地子进程组件的 DSH 安装前缀。在仓根执行：
-
-```powershell
-$env:DD_TEST_DSH_RUNTIME = (Resolve-Path "$env:DSH_INSTALL_DIR/../../..").Path
-node scripts/bench.mjs
-```
+Windows x64 10.0.26200，Node v26.14.0，PowerShell 7.7.1，DSH 0.4.0-rc.1，Niubash 1.5.8。历史脚本依赖当时的离线 Windows 引擎包和本地子进程服务。
 
 [脚本](../scripts/bench.mjs)只读加载运行时包。先在独立进程运行 `--check`，通过后在新的临时用户目录、DSH_HOME 和 Git 工作区采样，每次返回再验答案。离线引擎首次准备 **1548.380 ms**，复用检查 **292.249 ms**，不计入命令。每组先原生后白日梦各首调一次，再交替 AB/BA 30 轮，串行计时。首调是该用例第一次调用，共享 Node 进程及系统缓存，不是清空缓存的整机冷启动。中位数取第 15、16 项平均，P95 取第 29 项。未剔除慢样本。
 
@@ -31,7 +59,7 @@ node scripts/bench.mjs
 - 命令：沿用 [宿主命令测试](../test/shell-host.test.ts) 的执行与渲染入口，真实本地进程、任务服务、受管环境；权限策略为夹具指定的完全访问，不计模型、审批或整套工具派发。短命令原生 `pwsh` 执行 `'ready'`；`dd_bash` 仍启动同一 `pwsh`，再调用 Niubash 执行 `echo ready`。两者退出 0，换行不同。额外进程启动是嵌套路径的固定工作，未单独分解其耗时，非裸 Niubash 对裸 PowerShell。
 - 失败命令各写一次计数、打印同一份 600 行日志、退出 17。校验完整标准输出（归一化换行）、退出码和展示中的错误。白日梦用 `ResultStore` 和 `dd_read(ref)` 读取最后一次输出第 301 行，核对正文及计数。原生已返回全文，无同类续读对照。两条命令分别用 `Get-Content -Raw` 和 `cat`，不可将耗时差归因于摘要。
 
-## 记录
+### 当时的测量结果
 
 调用为每任务外部工具次数。B 为热态每任务渲染文本 UTF-8 字节均值，不含结构化值和传输封装；读的绝对路径长度会影响字节数。首调、中位、P95 和 CPU 单位 ms。CPU 是热态每任务 Node 进程 user + system 均值；RSS 是热态调用结束时采到的最大进程驻留量（MiB），受共享进程及垃圾回收影响，不是单工具增量或执行期峰值。两者均不含子进程。脚本输出 side 0 为原生，1 为白日梦。
 

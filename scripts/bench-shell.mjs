@@ -135,7 +135,7 @@ function run(bin, args) {
 const processes = []
 function register(name, bin, pattern, args = ['-c']) {
   const probe = run(bin, ['--version'])
-  if (probe.error?.code === 'ENOENT') return notes.push(`${name}：N/A，未找到程序。`)
+  if (probe.error?.code === 'ENOENT' && name === 'pwsh' && !windows) return notes.push(`${name}：N/A，未找到程序。`)
   assert.ifError(probe.error)
   assert.equal(probe.status, 0)
   const version = (probe.stdout + probe.stderr).match(pattern)?.[0]
@@ -146,11 +146,8 @@ function register(name, bin, pattern, args = ['-c']) {
 
 async function download(repo, version, asset, sha256) {
   const url = `https://github.com/${repo}/releases/download/v${version}/${asset}`
-  const response = await fetch(url, { signal: AbortSignal.timeout(60000) }).catch(() => null)
-  if (!response?.ok) {
-    notes.push(`${repo}：N/A，${response ? `HTTP ${response.status}` : '网络不可用'}。`)
-    return
-  }
+  const response = await fetch(url, { signal: AbortSignal.timeout(60000) })
+  assert.ok(response.ok,`${repo}: HTTP ${response.status}`)
   const data = Buffer.from(await response.arrayBuffer())
   assert.equal(hash('sha256', data), sha256, `${repo} 归档摘要不符`)
   archives.push({ url, sha256 })
@@ -162,27 +159,21 @@ async function download(repo, version, asset, sha256) {
 async function windowsPeers() {
   const ops = await download('T-Auto/dsh-ops', '0.5.14', 'dsh-ops-0.5.14.tgz',
     'd55a6e3c0438f6bcbfa67107681ee7e8c883dcd765a2fe962428ebd5bd0ab8bf')
-  if (ops) {
-    const stage = join(home, 'ops')
-    const directory = 'package/runtime/win32-x64/niubash'
-    await mkdir(stage)
-    await extract({ file: ops, cwd: stage, strict: true, preserveOwner: false,
-      filter: (_, entry) => entry.type === 'File' || entry.type === 'Directory' }, ['package/package.json', directory])
-    const manifest = JSON.parse(await readFile(join(stage, 'package/package.json'), 'utf8'))
-    assert.equal(manifest.name, 'dsh-ops')
-    assert.equal(manifest.version, '0.5.14')
-    register('OPS 0.5.14 / niu.exe', join(stage, directory, 'niu.exe'), /\d+\.\d+\.\d+/)
-  }
-  const flash = await download('LarryE135/fl-bash', '1.2.9', 'flash-sh.exe',
-    'caea9e9248fad499dcbba90d884fb0288324a12b4d48dcb231ec5bd81a12ad82')
-  if (flash) register('Flash / flash-sh.exe', flash, /flash-sh\s+1\.2\.9\b/, ['--timeout', '30', '-c'])
   const { release, prepare } = await import('../src/niu-runtime.ts')
   const spec = release(platform)
-  const file = await download('unixwin/niubash', '1.5.8', `${spec.name}.tar.gz`, spec.digest)
-  if (file) {
-    const bin = await prepare(join(home, 'dd', 'runtime'), file, spec)
-    register('Niubash 1.5.8（独立）', bin, /\b1\.5\.8\b/)
-  }
+  const stage = join(home, 'ops')
+  const archive = `package/runtime/win32-x64/niubash/${spec.name}.tar.gz`
+  await mkdir(stage)
+  await extract({ file: ops, cwd: stage, strict: true, preserveOwner: false,
+    filter: (_, entry) => entry.type === 'File' }, ['package/package.json', archive])
+  const manifest = JSON.parse(await readFile(join(stage, 'package/package.json'), 'utf8'))
+  assert.equal(manifest.name, 'dsh-ops')
+  assert.equal(manifest.version, '0.5.14')
+  const bin = await prepare(join(home, 'ops', 'runtime'), join(stage, archive), spec)
+  register('OPS 0.5.14 / Niubash', bin, /\b1\.5\.8\b/)
+  const flash = await download('LarryE135/fl-bash', '1.2.9', 'flash-sh.exe',
+    'caea9e9248fad499dcbba90d884fb0288324a12b4d48dcb231ec5bd81a12ad82')
+  register('Flash / flash-sh.exe', flash, /flash-sh\s+1\.2\.9\b/, ['--timeout', '30', '-c'])
 }
 
 try {
