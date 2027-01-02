@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-daydream?label=npm&color=CB3837)](https://www.npmjs.com/package/dsh-daydream)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.4.0--rc.1%20%3C%3D0.4.99-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.4.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-5FA04E)](https://nodejs.org)
 [![Search](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml)
 [![Benchmark](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml)
@@ -21,13 +21,13 @@ Install from npm:
 dsh plugin --profile web add dsh-daydream@0.1.0
 ```
 
-Alternatively, download `dsh-daydream-0.1.0.tgz` from [GitHub Releases](https://github.com/Wenaixi/dsh-daydream/releases/tag/v0.1.0) and run this in the download directory:
+Alternatively, download `dsh-daydream-0.1.0.tgz` and `SHA256SUMS` from [GitHub Releases](https://github.com/Wenaixi/dsh-daydream/releases/tag/v0.1.0). Check the archive against `SHA256SUMS` with `Get-FileHash .\dsh-daydream-0.1.0.tgz` in PowerShell or `shasum -a 256 -c SHA256SUMS` on macOS or Linux. If the digest matches, run:
 
 ```sh
 dsh plugin --profile web add ./dsh-daydream-0.1.0.tgz
 ```
 
-Both channels use the same archive. It includes the Rust search engine for Windows x64, Linux x64 and macOS arm64. On other platforms, or if the binary fails validation at load time, Daydream uses DSH's ripgrep. There is no need to build Rust locally.
+Both channels use the same archive. It includes the Rust search engine for Windows x64, Linux x64 (glibc) and macOS arm64. If no binary matches the platform and architecture or the file fails validation at load time, Daydream uses DSH's ripgrep. There is no need to build Rust locally. The archive includes dependency licenses in `THIRD-PARTY-NOTICES.txt`.
 
 Start the profile with `dsh web`, or restart it if it's already running, then refresh the browser. Open a session and try asking:
 

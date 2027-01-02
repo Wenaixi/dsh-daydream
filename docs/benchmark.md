@@ -33,6 +33,21 @@ gh workflow run benchmark.yml -R Wenaixi/dsh-daydream --ref main -f platform=all
 
 同组串行轮换，校验在计时结束后进行。首样本不保证磁盘缓存为空。比较两个提交时，请选相同参数并各跑几轮，先看结果和尾部延迟是否稳定。`N/A` 表示没有可比数据。托管机器的型号和负载会变，报告不设固定毫秒达标线，也不估算 Token 节省。
 
+## 一次完整对照
+
+[提交 d1dfabe 的报告](https://github.com/Wenaixi/dsh-daydream/actions/runs/53245248775)使用三个托管平台，每组首样本加 30 次后续采样。下面摘录后续中位数（毫秒），保留同层对照。
+
+| 场景 | 基线 | 白日梦 |
+|---|---:|---:|
+| Windows 小文件正文搜索，进程层 | OPS 441.84 | 18.13 |
+| Windows 小文件正文搜索，工具层 | 官方搜索（Flash 配置）95.98 | 20.04 |
+| Linux 小文件正文搜索，工具层 | 官方搜索（Flash 配置）63.87 | 5.02 |
+| macOS 小文件正文搜索，工具层 | 官方搜索（Flash 配置）20.61 | 16.58 |
+| Linux 短命令，工具层 | Bash 57.680 | 59.655 |
+| macOS 短命令，工具层 | Bash 4.991 | 5.251 |
+
+在这轮测试中，`dd_bash` 处理短命令略慢。长失败日志的首样本中，两个系统的工具展示都从 13,706 字节缩到 8,160 字节，结构化结果仍须保留完整的标准输出和错误流。Windows 上同一条短命令新建进程的中位数分别为 Git Bash 34.619 ms、`pwsh` 215.544 ms、OPS 的 Niubash 27.309 ms 和 Flash 的 `flash-sh.exe` 12.910 ms。这个表不能预测宿主插件调度或常驻终端的耗时。
+
 ## 历史数据：Windows 开发包（2027-01-02）
 
 下表记录 Rust 搜索接入前的 A10 实验。该包包含只在旧测试环境使用的 Niubash，不代表当前 Windows 发行包。读取 8 个文件时，外部调用从 8 次降为 1 次，命令回看没有重复执行。完整 grep 比原生慢。
@@ -52,11 +67,11 @@ gh workflow run benchmark.yml -R Wenaixi/dsh-daydream --ref main -f platform=all
 
 Windows x64 10.0.26200，Node v26.14.0，PowerShell 7.7.1，DSH 0.4.0-rc.1，Niubash 1.5.8。历史脚本依赖当时的离线 Windows 引擎包和本地子进程服务。
 
-[脚本](../scripts/bench.mjs)只读加载运行时包。先在独立进程运行 `--check`，通过后在新的临时用户目录、DSH_HOME 和 Git 工作区采样，每次返回再验答案。离线引擎首次准备 **1548.380 ms**，复用检查 **292.249 ms**，不计入命令。每组先原生后白日梦各首调一次，再交替 AB/BA 30 轮，串行计时。首调是该用例第一次调用，共享 Node 进程及系统缓存，不是清空缓存的整机冷启动。中位数取第 15、16 项平均，P95 取第 29 项。未剔除慢样本。
+[旧脚本](https://github.com/Wenaixi/dsh-daydream/blob/main/scripts/bench.mjs)先在独立进程检查答案，再在临时用户目录、DSH_HOME 和 Git 工作区采样。离线引擎首次准备 1548.380 ms，复用检查 292.249 ms，不计入命令。先测原生和白日梦各一次，再交替 30 轮。两边共享 Node 进程及系统缓存，未剔除慢样本。
 
-- 文件：使用 [宿主夹具](../test/host-fixture.ts) 和真实工具管线，计入执行及返回，不计挂载、卸载、断言。小仓含 8 个中文路径的 CRLF 源文件，逐文件核对 24 行行号及正文；原生顺序读 8 次，批读内部仍调用原生读，默认并发 4。未对比并发发起的原生读。
+- 文件：使用[测试宿主](https://github.com/Wenaixi/dsh-daydream/blob/main/test/host-fixture.ts)和真实工具管线，计入执行及返回，不计挂载、卸载、断言。小仓含 8 个中文路径的 CRLF 源文件，逐文件核对 24 行行号及正文；原生顺序读 8 次，批读内部仍调用原生读，默认并发 4。未对比并发发起的原生读。
 - 重依赖：在同仓加入 `node_modules` 下 128 目录、4096 个 JS 和 1 个 TS，包含依赖内命中。glob 用 `*.ts`，白日梦 `scope: all, sort: modified`；grep 搜 `target`，白日梦 `scope: all, context: 0`。夹具无忽略规则或隐藏源码，双方都覆盖依赖；不是各自默认范围的比较。规范化路径分隔符后，完整路径分别 8/9 个，匹配的路径、行号、正文分别 16/17 条，排序核对且不去重。不测试结果顺序、超限分页或提前停止。
-- 命令：沿用 [宿主命令测试](../test/shell-host.test.ts) 的执行与渲染入口，真实本地进程、任务服务、受管环境；权限策略为夹具指定的完全访问，不计模型、审批或整套工具派发。短命令原生 `pwsh` 执行 `'ready'`；`dd_bash` 仍启动同一 `pwsh`，再调用 Niubash 执行 `echo ready`。两者退出 0，换行不同。额外进程启动是嵌套路径的固定工作，未单独分解其耗时，非裸 Niubash 对裸 PowerShell。
+- 命令：沿用[宿主命令测试](https://github.com/Wenaixi/dsh-daydream/blob/main/test/shell-host.test.ts)的执行与渲染入口，使用真实本地进程、任务服务和测试策略的完全访问模式，不计模型、审批或整套工具派发。短命令原生 `pwsh` 执行 `'ready'`；`dd_bash` 启动同一 `pwsh` 后再调用 Niubash 执行 `echo ready`。两者退出 0，换行不同。未单独分解额外进程的启动耗时。
 - 失败命令各写一次计数、打印同一份 600 行日志、退出 17。校验完整标准输出（归一化换行）、退出码和展示中的错误。白日梦用 `ResultStore` 和 `dd_read(ref)` 读取最后一次输出第 301 行，核对正文及计数。原生已返回全文，无同类续读对照。两条命令分别用 `Get-Content -Raw` 和 `cat`，不可将耗时差归因于摘要。
 
 ### 当时的测量结果

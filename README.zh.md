@@ -1,10 +1,10 @@
-# dsh-daydream
+# 白日梦 · dsh-daydream
 
 [English](./README.md) | [简体中文](./README.zh.md)
 
 [![npm](https://img.shields.io/npm/v/dsh-daydream?label=npm&color=CB3837)](https://www.npmjs.com/package/dsh-daydream)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.4.0--rc.1%20%3C%3D0.4.99-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.4.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-5FA04E)](https://nodejs.org)
 [![Search](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/search.yml)
 [![Benchmark](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml/badge.svg)](https://github.com/Wenaixi/dsh-daydream/actions/workflows/benchmark.yml)
@@ -21,13 +21,13 @@
 dsh plugin --profile web add dsh-daydream@0.1.0
 ```
 
-也可以从 [GitHub Releases](https://github.com/Wenaixi/dsh-daydream/releases/tag/v0.1.0) 下载 `dsh-daydream-0.1.0.tgz`，在下载目录执行：
+也可以从 [GitHub Releases](https://github.com/Wenaixi/dsh-daydream/releases/tag/v0.1.0) 下载 `dsh-daydream-0.1.0.tgz` 和 `SHA256SUMS`。在 PowerShell 里用 `Get-FileHash .\dsh-daydream-0.1.0.tgz` 对照清单，macOS 或 Linux 可用 `shasum -a 256 -c SHA256SUMS`。摘要一致后，在下载目录执行：
 
 ```sh
 dsh plugin --profile web add ./dsh-daydream-0.1.0.tgz
 ```
 
-两个渠道用的是同一份安装包，内含 Windows x64、Linux x64 和 macOS arm64 的 Rust 搜索引擎。其他平台或加载时校验不通过的机器使用 DSH 提供的 ripgrep，无需在本机编译。
+两个渠道用的是同一份安装包，内含 Windows x64、Linux x64（glibc）和 macOS arm64 的 Rust 搜索引擎。没有匹配系统、架构的引擎或加载时校验不通过，会使用 DSH 提供的 ripgrep，无需在本机编译。依赖许可原文见包内的 `THIRD-PARTY-NOTICES.txt`。
 
 执行 `dsh web` 启动 Web。若已在运行，重启对应实例后刷新页面。打开一个会话，试着这样提问：
 

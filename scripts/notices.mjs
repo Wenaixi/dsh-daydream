@@ -22,9 +22,18 @@ export async function notices(inputs) {
   for (const pkg of metadata.packages) {
     if (pkg.source && shipped.has(pkg.id)) packages.push([`crates.io: ${pkg.name}@${pkg.version}`,dirname(pkg.manifest_path)])
   }
-  const sysroot = execFileSync('rustc',['--print','sysroot'],{encoding:'utf8'}).trim()
-  packages.push(['Rust standard library',join(sysroot,'share/doc/rust')])
   const texts = new Map()
+  const version=execFileSync('rustc',['-Vv'],{encoding:'utf8'})
+  const commit=version.match(/^commit-hash: ([a-f0-9]{40})$/m)?.[1]
+  assert.ok(commit,'无法确认 Rust 工具链版本')
+  for(const file of ['COPYRIGHT','LICENSE-MIT','LICENSE-APACHE']) {
+    const url=`https://raw.githubusercontent.com/rust-lang/rust/${commit}/${file}`
+    const response=await fetch(url,{signal:AbortSignal.timeout(30000)})
+    assert.ok(response.ok,`无法取得 ${url}`)
+    const text=(await response.text()).trim()
+    assert.ok(text.length>100)
+    texts.set(text,[`Rust standard library: ${url}`])
+  }
   for (const [label,dir] of packages) {
     const files = (await readdir(dir,{withFileTypes:true})).filter(e=>e.isFile() && /^(licen[cs]e|copying|notice|unlicense)([-_.]|$)/i.test(e.name))
     assert.ok(files.length,`缺少许可文本: ${label}`)
