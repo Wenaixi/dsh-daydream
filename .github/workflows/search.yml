@@ -109,6 +109,10 @@ jobs:
       - run: node scripts/check-docs.mjs
       - run: node scripts/pack-platform.mjs
       - run: cd dist/release && sha256sum *.tgz *.tar | tee SHA256SUMS
+      - name: Reject wrong architecture and drift even with matching checksums
+        run: node --test test/install.test.ts
+        env:
+          DD_RELEASE_DIR: dist/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: daydream-platforms
@@ -140,8 +144,8 @@ jobs:
       - name: Verify release manifest and cold install with npm and pnpm
         shell: bash
         run: |
-          npm install --prefix "$RUNNER_TEMP/dd-pm" --ignore-scripts --no-fund --no-audit pnpm@10.28.2
-          export PATH="$RUNNER_TEMP/dd-pm/node_modules/.bin:$PATH"
+          npm install --prefix "$PWD/dist/pm" --ignore-scripts --no-fund --no-audit pnpm@10.28.2
+          export PATH="$PWD/dist/pm/node_modules/.bin:$PATH"
           node scripts/check-install.mjs ${{ matrix.target }} dist
       - name: Install the target archive with an empty offline cache
         shell: bash

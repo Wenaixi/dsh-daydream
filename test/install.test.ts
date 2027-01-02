@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { hash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { create } from 'tar'
+import { create, extract } from 'tar'
 import manifest from '../package.json' with {type:'json'}
 
 const targets=['win32-x64','win32-arm64','linux-x64','linux-arm64','darwin-x64','darwin-arm64']
@@ -38,6 +38,47 @@ for(const [label,archives,reason] of [
   const result=spawnSync(process.execPath,['scripts/check-install.mjs',`${process.platform}-${process.arch}`,dir],{encoding:'utf8'})
   assert.equal(result.status,1,result.stderr)
   assert.match(result.stderr,reason)
+})
+
+const releaseDir=process.env.DD_RELEASE_DIR
+if(releaseDir) test('重算摘要也拒绝 Windows ARM64 声明漂移及同名 x64 搜索程序',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'dd-arch-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  for(const file of files) copyFileSync(join(releaseDir,file),join(dir,file))
+  const binary='package/payload/dd-search.exe'
+  await extract({cwd:dir,file:join(dir,`${main}-win32-x64.tgz`),strict:true},[binary])
+  const x64=readFileSync(join(dir,binary))
+  assert.equal(x64.readUInt16LE(x64.readUInt32LE(60)+4),0x8664)
+  const offline=`${main}-win32-arm64.tgz`
+  const platform=`wenaixi-dsh-daydream-win32-arm64-${manifest.version}.tgz`
+  async function replace(file:string,key?:string) {
+    const cwd=mkdtempSync(join(dir,'arm-'))
+    await extract({cwd,file:join(releaseDir!,file),strict:true})
+    const pkg=JSON.parse(readFileSync(join(cwd,'package/package.json'),'utf8'))
+    assert.deepEqual(pkg.cpu,['arm64'])
+    if(key) {
+      delete pkg[key]
+      writeFileSync(join(cwd,'package/package.json'),JSON.stringify(pkg))
+    } else writeFileSync(join(cwd,binary),x64)
+    await create({cwd,file:join(dir,file),gzip:true},['package/package.json',...pkg.files.map(path=>`package/${path}`)])
+  }
+  function reject(reason:RegExp) {
+    writeFileSync(join(dir,'SHA256SUMS'),files.map(f=>`${hash('sha256',readFileSync(join(dir,f)))}  ${f}\n`).join(''))
+    const result=spawnSync(process.execPath,['scripts/check-install.mjs',`${process.platform}-${process.arch}`,dir],{
+      encoding:'utf8',env:{...process.env,RUNNER_ENVIRONMENT:'archive-only'},
+    })
+    assert.equal(result.status,1,result.stderr)
+    assert.match(result.stderr,reason)
+  }
+  for(const key of ['main','exports','peerDependencies','dsh']) await t.test(`离线包缺少 ${key}`,async()=>{
+    await replace(offline,key)
+    reject(new RegExp(`声明不符：${key}`))
+  })
+  await replace(offline)
+  const wrongArch=/AssertionError \[ERR_ASSERTION\]: win32-arm64[\s\S]*at checkBinary\b/
+  await t.test('离线包错架构',()=>reject(wrongArch))
+  await replace(platform)
+  await t.test('双渠道同时错架构',()=>reject(wrongArch))
 })
 
 if(process.env.DD_INSTALLED_SEARCH) test('已装包客户端从实装路径加载工厂',()=>{
