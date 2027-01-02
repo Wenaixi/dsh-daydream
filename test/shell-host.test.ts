@@ -13,7 +13,7 @@ import { shellTool } from '../src/shell.ts'
 const runtime = process.env.DD_TEST_DSH_RUNTIME
 const skip = !runtime || process.platform !== 'win32' ? '需要 Windows 及 DD_TEST_DSH_RUNTIME 指向隔离加载的 DSH 安装前缀' : false
 
-test('真实 rc.1 pwsh、任务注册表、受管环境与离线 Niubash；审批和沙箱拒绝使用夹具', { skip }, async t => {
+test('真实 rc.2 pwsh、任务注册表、受管环境与离线 Niubash；审批和沙箱拒绝使用夹具', { skip }, async t => {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'dd-host-'))
   const previous = process.env
   process.env = { ...previous, HOME: dir, USERPROFILE: dir, DSH_HOME: dir, NIU_ENV: 'bad', BASH_ENV: 'bad' }

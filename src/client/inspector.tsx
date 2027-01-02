@@ -107,7 +107,7 @@ export function installInspector(ctx: Context): void {
   )))
   ctx.inject(['commandUi'], scope => {
     const commands = scope.commandUi
-    // shortcut: rc.1 仅在内部目录提供同步冲突查询，宿主公开查询接口后替换。
+    // shortcut: rc.2 仅在内部目录提供同步冲突查询，宿主公开查询接口后替换。
     const { directory } = commands as typeof commands & { directory?: { resolve(id: string, name: string): unknown } }
     try {
       commands.register({ name: 'dd', description: () => client.locale.getSnapshot().active.startsWith('zh') ? '打开会话检查器' : 'Open session inspector',

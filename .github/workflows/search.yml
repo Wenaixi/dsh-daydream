@@ -37,10 +37,11 @@ jobs:
       - run: cargo test --release --locked --manifest-path native/Cargo.toml
       - if: runner.os == 'Linux'
         run: cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
-      - run: npm run build
-      - name: Full regression including fallback
+      - name: Build and run the full suite including fallback
         if: runner.os == 'Linux'
-        run: npm test
+        run: npm run verify
+      - run: npm run build
+        if: runner.os != 'Linux'
       - name: Search and host regression including fallback
         if: runner.os != 'Linux'
         run: node --test test/admission.test.ts test/boundaries.test.ts test/bundle.test.ts test/host.test.ts test/native-search.test.ts test/ptc-host.test.ts test/results.test.ts test/search.test.ts test/search-worker.test.ts
@@ -115,3 +116,23 @@ jobs:
           node -e "const fs=require('node:fs'); const [digest,file]=fs.readFileSync('dist/SHA256SUMS','utf8').trim().split(/\s+/);require('node:assert/strict').equal(require('node:crypto').hash('sha256',fs.readFileSync('dist/'+file)),digest)"
           npm install --prefix dist/smoke --legacy-peer-deps --ignore-scripts --offline --no-audit --no-fund "$PWD"/dist/*.tgz
           node scripts/bench-search.mjs
+      - name: Cold-load the packaged bundle in a fresh RC2 CLI profile
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$(mktemp -d)"
+          export USERPROFILE="$HOME" DSH_HOME="$HOME/dsh"
+          profile="$DSH_HOME/profiles/ddqa"
+          mkdir -p "$profile/node_modules"
+          npm install --prefix "$HOME/cli" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@0.4.0-rc.2
+          cli="$HOME/cli/node_modules/@deepseek-ai"
+          ln -s "$cli" "$profile/node_modules/@deepseek-ai"
+          cp -R dist/smoke/node_modules/dsh-daydream "$profile/node_modules/"
+          node -e 'const fs=require("node:fs"),v=require("./package.json").version;const dependencies={"@deepseek-ai/dsh-base":"0.4.0-rc.2","dsh-daydream":v};fs.writeFileSync(process.argv[1],JSON.stringify({name:"ddqa",private:true,dependencies,dsh:{profile:{bundles:Object.keys(dependencies)}}}))' "$profile/package.json"
+          echo '[]' > "$profile/cordis.yml"
+          cd "$HOME"
+          export npm_config_offline=true
+          node "$cli/dsh/lib/bin.js" --profile ddqa --dump-config >dump.txt 2>errors.txt || { cat errors.txt; exit 1; }
+          grep -q 'dsh-daydream' dump.txt
+          if grep -Ei 'skipping profile bundle|incompatible|ERR_MODULE_NOT_FOUND|disabling profile plugin' errors.txt; then exit 1; fi

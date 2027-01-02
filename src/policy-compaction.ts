@@ -62,7 +62,7 @@ export async function compact(ctx: Context, step: Step, options: Options, facts:
   Object.assign(facts, { provider, model, contextWindow, headroomTokens, nativeThresholdTokens,
     thresholdTokens: nativeThresholdTokens, retainTokens: nativeRetain })
   const room = contextWindow - nativeThresholdTokens
-  // rc.1 的原生摘要预留剩余空间的四分之一，最多 32768。
+  // rc.2 的原生摘要预留剩余空间的四分之一，最多 32768。
   const cap = Math.min(override?.maxTokens ?? config.maxTokens, Math.floor(room - Math.min(32768, room / 4)))
   if (!(override?.summarizationProvider ?? config.summarizationProvider) && cap < (override?.minSummaryTokens ?? config.minSummaryTokens)) return '摘要预算不足'
   if (!(retainTokens >= 0 && retainTokens < thresholdTokens)) return '原文保留量须小于触发量'
