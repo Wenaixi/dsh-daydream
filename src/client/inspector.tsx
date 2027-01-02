@@ -4,7 +4,6 @@ import type {} from '@deepseek-ai/dsh-client-commands/client'
 import type { Inspection } from '../report.ts'
 import { type Client, observe, readReport, useCopy } from './inspect-data.ts'
 import { Jobs } from './inspect-jobs.tsx'
-import { installCards } from './cards.tsx'
 
 type Sessions = { byId: Record<string, { retainedBy: { mainView?: number } }> }
 export type UseSessions = (select: (state: Sessions) => string | undefined) => string | undefined
@@ -94,7 +93,6 @@ function Panel({ client, useSessions, close }: { client: Client; useSessions: Us
 
 export function installInspector(ctx: Context): void {
   const client = ctx as Client
-  ctx.effect(() => installCards(client))
   ctx.effect(() => client.slots.inject('shell.overlay', () => client.slots.register(
     { name: 'shell.overlay', id: 'dsh-daydream' }, function Overlay({ useSessions }: { useSessions: UseSessions }) {
       const [open, setOpen] = React.useState(false)

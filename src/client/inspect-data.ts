@@ -20,7 +20,6 @@ export type Client = Context & {
     $mount(contribution: TypertRemoteContribution): Promise<TypertDisposer>
     daydream: {
       inspect(id: string, signal: AbortSignal): Promise<RemoteResult<Inspection>>
-      recall(id: string, ref: string, callId: string, signal: AbortSignal): Promise<RemoteResult<string | null>>
     }
     job: {
       kill(request: {sessionId:string;jobId:string}): Promise<RemoteResult<{outcome:'requested'|'already-finished'}>>
@@ -38,10 +37,10 @@ export type Client = Context & {
 const codec = (typeSymbol: string) => ({ mode: 'strict' as const, typeSymbol, create: () => ({ parse: (value: unknown) => value }) })
 const remote: TypertRemoteContribution = {
   package: 'dsh-daydream',
-  descriptors: ['inspect', 'recall'].map(method => ({
+  descriptors: ['inspect'].map(method => ({
     id: `dsh-daydream#daydream/${method}`, service: 'daydream', namespace: 'daydream', method,
     invocation: { kind: 'direct' }, cancellation: { parameter: 'signal' },
-    parameters: (method === 'inspect' ? ['sessionId'] : ['sessionId', 'ref', 'callId']).map(name => ({
+    parameters: ['sessionId'].map(name => ({
       name, wire: name, source: 'json', codec: codec('string'),
     })),
     result: codec(`dsh-daydream/report#${method}`),
@@ -74,11 +73,6 @@ export async function readReport(ctx: Context, id: string, signal: AbortSignal) 
   const result = await (await reports(ctx, signal)).inspect(id, signal)
   if (!result.ok) throw new Error('会话报告不可用')
   return result.value
-}
-
-export async function recall(ctx: Context, id: string, ref: string, callId: string, signal: AbortSignal) {
-  const result = await (await reports(ctx, signal)).recall(id, ref, callId, signal)
-  return result.ok ? result.value : null
 }
 
 export function useCopy({ locale }: Client) {
