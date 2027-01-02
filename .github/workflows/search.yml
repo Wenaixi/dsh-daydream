@@ -137,6 +137,12 @@ jobs:
           name: daydream-platforms
           path: dist
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify release manifest and cold install with npm and pnpm
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dd-pm" --ignore-scripts --no-fund --no-audit pnpm@10.28.2
+          export PATH="$RUNNER_TEMP/dd-pm/node_modules/.bin:$PATH"
+          node scripts/check-install.mjs ${{ matrix.target }} dist
       - name: Install the target archive with an empty offline cache
         shell: bash
         run: |
@@ -157,7 +163,7 @@ jobs:
           npm install --prefix "$HOME/cli" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@0.4.0-rc.2
           cli="$HOME/cli/node_modules/@deepseek-ai"
           ln -s "$cli" "$profile/node_modules/@deepseek-ai"
-          cp -R dist/smoke/node_modules/dsh-daydream "$profile/node_modules/"
+          cp -R dist/registry-npm/node_modules/{dsh-daydream,@wenaixi} "$profile/node_modules/"
           node -e 'const fs=require("node:fs"),v=require("./package.json").version;const dependencies={"@deepseek-ai/dsh-base":"0.4.0-rc.2","dsh-daydream":v};fs.writeFileSync(process.argv[1],JSON.stringify({name:"ddqa",private:true,dependencies,dsh:{profile:{bundles:Object.keys(dependencies)}}}))' "$profile/package.json"
           echo '[]' > "$profile/cordis.yml"
           cd "$HOME"
